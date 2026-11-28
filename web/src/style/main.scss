@@ -1972,16 +1972,6 @@ body {
         border-color: var(--gs-dark-primary-strong);
     }
 
-    .el-switch__core {
-        border-color: var(--gs-dark-border);
-        background: var(--gs-dark-bg-soft);
-    }
-
-    .el-switch.is-checked .el-switch__core {
-        border-color: var(--gs-dark-primary);
-        background: var(--gs-dark-primary);
-    }
-
     .el-pagination {
         .el-select .el-input__wrapper,
         .el-select .el-select__wrapper,
@@ -2564,6 +2554,56 @@ body {
 }
 .layout-cont .admin-box .el-table thead .el-table__cell {
     font-weight: 600;
+}
+
+/* 开关独立于品牌色，避免中性主题把启用态映射成黑白。 */
+.el-switch {
+    --el-switch-on-color: var(--gs-switch-on);
+    --el-switch-off-color: var(--gs-switch-off);
+    --el-switch-border-color: var(--gs-switch-off-border);
+}
+
+.el-switch.is-checked {
+    --el-switch-border-color: var(--gs-switch-on);
+}
+
+.el-switch .el-switch__core .el-switch__action {
+    background-color: var(--gs-switch-off-thumb);
+}
+
+.el-switch.is-checked .el-switch__core .el-switch__action {
+    background-color: var(--gs-switch-thumb);
+}
+
+.el-switch.is-checked:not(.is-disabled):hover .el-switch__core {
+    background-color: var(--gs-switch-on-hover);
+    border-color: var(--gs-switch-on-hover);
+}
+
+.el-switch .el-switch__input:focus-visible ~ .el-switch__core {
+    outline: 2px solid var(--gs-focus-ring);
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .el-switch .el-switch__core,
+    .el-switch .el-switch__action {
+        transition: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .el-switch .el-switch__core {
+        border-color: ButtonText;
+    }
+
+    .el-switch.is-checked .el-switch__core {
+        border-color: Highlight;
+    }
+
+    .el-switch .el-switch__input:focus-visible ~ .el-switch__core {
+        outline-color: Highlight;
+    }
 }
 
 /* ---- 历史标签：令牌化圆点与激活态 ---- */
