@@ -124,8 +124,6 @@
           <el-form-item class="inline-control" label="是否启用">
             <el-switch
               v-model="config.wechat.enable"
-              active-color="#13ce66"
-              inactive-color="#ff4949"
             ></el-switch>
           </el-form-item>
           <el-form-item label="企业微信">
@@ -143,8 +141,6 @@
           <el-form-item class="inline-control wide" label="是否启用">
             <el-switch
               v-model="config.email.enable"
-              active-color="#13ce66"
-              inactive-color="#ff4949"
             ></el-switch>
           </el-form-item>
           <el-form-item label="接收者邮箱">

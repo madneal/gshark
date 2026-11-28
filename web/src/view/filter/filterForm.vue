@@ -6,7 +6,7 @@
           </el-form-item>
            
              <el-form-item label="是否fork:">
-                <el-switch active-color="#13ce66" inactive-color="#ff4949" active-text="是" inactive-text="否" v-model="formData.isFork" clearable ></el-switch>
+                <el-switch active-text="是" inactive-text="否" v-model="formData.isFork" clearable ></el-switch>
           </el-form-item>
            <el-form-item>
            <el-button @click="save" type="primary">保存</el-button>

@@ -49,6 +49,7 @@
     </div>
 
     <el-table
+      class="rule-table"
       :data="tableData"
       @selection-change="handleSelectionChange"
       border
@@ -62,21 +63,25 @@
         <template #default="scope">{{ formatDate(scope.row.CreatedAt) }}</template>
       </el-table-column>
       <el-table-column label="规则类型" prop="ruleType" width="120" />
-      <el-table-column label="规则内容" prop="content" width="120" />
-      <el-table-column label="本地匹配正则" prop="matchPattern" width="180" />
-      <el-table-column label="规则名称" prop="name" width="120" />
-      <el-table-column label="规则描述" prop="desc" width="120" />
-      <el-table-column label="状态" width="120">
+      <el-table-column label="规则内容" prop="content" min-width="200" show-overflow-tooltip />
+      <el-table-column label="本地匹配正则" prop="matchPattern" min-width="180" show-overflow-tooltip />
+      <el-table-column label="规则名称" prop="name" min-width="160" show-overflow-tooltip />
+      <el-table-column label="规则描述" prop="desc" min-width="300" show-overflow-tooltip />
+      <el-table-column label="状态" width="132" fixed="right">
         <template #default="scope">
-          <el-switch
-            v-model="scope.row.status"
-            :active-value="true"
-            :inactive-value="false"
-            @change="switchStatus(scope.row.ID, scope.row.status)"
-          />
+          <div class="rule-status">
+            <el-switch
+              v-model="scope.row.status"
+              :active-value="true"
+              :inactive-value="false"
+              :aria-label="`${scope.row.name || '规则'}：${scope.row.status ? '已启用' : '已停用'}`"
+              @change="switchStatus(scope.row.ID, scope.row.status)"
+            />
+            <span class="rule-status__text" aria-hidden="true">{{ scope.row.status ? '已启用' : '已停用' }}</span>
+          </div>
         </template>
       </el-table-column>
-      <el-table-column label="操作">
+      <el-table-column label="操作" width="156" fixed="right">
         <template #default="scope">
           <el-button size="small" type="primary" @click="updateRule(scope.row)">
             变更
@@ -126,7 +131,7 @@
           <el-input v-model="formData.desc" clearable placeholder="请输入" />
         </el-form-item>
         <el-form-item label="状态:">
-          <el-switch v-model="formData.status" />
+          <el-switch v-model="formData.status" aria-label="规则状态" active-text="已启用" inactive-text="已停用" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -287,3 +292,21 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+.rule-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.rule-status__text {
+  color: var(--gs-text-secondary);
+  font-size: 12px;
+}
+
+.rule-table :deep(.el-table__body .cell) {
+  line-height: 24px;
+}
+</style>

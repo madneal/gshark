@@ -13,6 +13,13 @@
     --gs-warning: #f59e0b;
     --gs-danger: #ef4444;
     --gs-info: #64748b;
+    --gs-switch-on: #087f6b;
+    --gs-switch-on-hover: #066957;
+    --gs-switch-off: #f4f4f5;
+    --gs-switch-off-border: #71717a;
+    --gs-switch-thumb: #ffffff;
+    --gs-switch-off-thumb: #71717a;
+    --gs-focus-ring: #087f6b;
 
     /* ---- 中性色阶（light · slate） ---- */
     --gs-bg-page: #f7f7f8;
@@ -54,6 +61,13 @@
 html.dark {
     --gs-brand: #fafafa;
     --gs-brand-strong: #d4d4d8;
+    --gs-switch-on: #2dd4bf;
+    --gs-switch-on-hover: #5eead4;
+    --gs-switch-off: #26262a;
+    --gs-switch-off-border: #a1a1aa;
+    --gs-switch-thumb: #134e4a;
+    --gs-switch-off-thumb: #a1a1aa;
+    --gs-focus-ring: #2dd4bf;
 
     /* ---- 中性色阶（dark · slate 控制台） ---- */
     --gs-bg-page: #141416;
