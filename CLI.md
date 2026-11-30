@@ -29,6 +29,7 @@ If the browser does not open, use the printed URL on the same computer. `--no-br
 | Delete results | `results delete 123 124` |
 | List rules | `rules list` |
 | Create a rule | `rules create --type github --name example --content 'org:example password'` |
+| Create a README repository rule | `rules create --type github_repository --name readme-example --content 'example_secret in:readme'` |
 | Update a rule | `rules update 7 --description 'Updated description'` |
 | Enable / disable a rule | `rules enable 7` / `rules disable 7` |
 | Manage repositories | `repos list` / `repos get 5` |
@@ -37,6 +38,8 @@ If the browser does not open, use the printed URL on the same computer. `--no-br
 | Scan logs | `scans logs --provider github` |
 
 Rules, repositories and filters support `list`, `get`, `create`, `update` and `delete`. Run `./gshark-cli <command> --help` for parameters, for example `./gshark-cli filters create --help`.
+
+`github` rules use GitHub Code Search. `github_repository` rules use Repository Search to discover repositories through README contents; GShark adds `in:readme` when no `in:` qualifier is present. Add `--match-pattern` for `OR` or grouped expressions so the current README can be revalidated locally. Extension filters do not apply to this rule type. Add `fork:true` explicitly to include forks. GitHub returns at most 1,000 results for a single search query, and incomplete searches are reported in the scan log.
 
 ## Options
 

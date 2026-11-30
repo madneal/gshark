@@ -29,6 +29,7 @@ CLI 会打开 GShark 网站。在网页中完成登录和验证码，再点击�
 | 删除结果 | `results delete 123 124` |
 | 查询规则 | `rules list` |
 | 创建规则 | `rules create --type github --name example --content 'org:example password'` |
+| 创建 README 仓库规则 | `rules create --type github_repository --name readme-example --content 'example_secret in:readme'` |
 | 修改规则 | `rules update 7 --description '更新说明'` |
 | 启用／停用规则 | `rules enable 7` / `rules disable 7` |
 | 管理仓库 | `repos list` / `repos get 5` |
@@ -37,6 +38,8 @@ CLI 会打开 GShark 网站。在网页中完成登录和验证码，再点击�
 | 查看扫描日志 | `scans logs --provider github` |
 
 规则、仓库和过滤规则均支持 `list`、`get`、`create`、`update`、`delete`。完整参数通过 `./gshark-cli <命令> --help` 查看，例如 `./gshark-cli filters create --help`。
+
+`github` 规则使用 GitHub Code Search。`github_repository` 规则使用 Repository Search，通过 README 内容发现仓库；未填写 `in:` 限定词时，GShark 会自动添加 `in:readme`。使用 `OR` 或分组表达式时，请通过 `--match-pattern` 配置本地匹配正则，以便复核当前 README。扩展名过滤器不适用于该类型。需要包含 fork 时请显式加入 `fork:true`。GitHub 对单条搜索查询最多返回 1,000 条结果，不完整的搜索会记录在扫描日志中。
 
 ## 常用选项
 

@@ -179,6 +179,11 @@ func RunTask() model.ScanOutcome {
 		global.GVA_LOG.Error("GetValidRulesByType github err", zap.Error(err))
 		return model.ScanFailed("Failed to load GitHub rules: " + err.Error())
 	}
+	err, repositoryRules := loadGitHubRepositoryRules()
+	if err != nil {
+		global.GVA_LOG.Error("GetValidRulesByType github_repository err", zap.Error(err))
+		return model.ScanFailed("Failed to load GitHub repository rules: " + err.Error())
+	}
 	err, issueRules := getGithubRules("github_issue")
 	if err != nil {
 		global.GVA_LOG.Error("GetValidRulesByType github_issue err", zap.Error(err))
@@ -190,10 +195,10 @@ func RunTask() model.ScanOutcome {
 		return model.ScanFailed("Failed to load Gist rules: " + err.Error())
 	}
 
-	color.Debug.Print(fmt.Sprintf("Github fetch %d code / %d issue / %d gist rules\n",
-		len(codeRules), len(issueRules), len(gistRules)))
-	if len(codeRules) == 0 && len(issueRules) == 0 && len(gistRules) == 0 {
-		message := "No enabled GitHub, issue, or gist rules; provider skipped"
+	color.Debug.Print(fmt.Sprintf("Github fetch %d code / %d repository / %d issue / %d gist rules\n",
+		len(codeRules), len(repositoryRules), len(issueRules), len(gistRules)))
+	if len(codeRules) == 0 && len(repositoryRules) == 0 && len(issueRules) == 0 && len(gistRules) == 0 {
+		message := "No enabled GitHub code, repository, issue, or gist rules; provider skipped"
 		global.GVA_LOG.Info(message)
 		return model.ScanSkipped(message)
 	}
@@ -208,6 +213,9 @@ func RunTask() model.ScanOutcome {
 	if err := searchCode(client, codeRules); err != nil {
 		scanErrors = append(scanErrors, err)
 	}
+	if err := searchRepositories(client, repositoryRules); err != nil {
+		scanErrors = append(scanErrors, err)
+	}
 	if err := searchIssues(client, issueRules); err != nil {
 		scanErrors = append(scanErrors, err)
 	}
@@ -218,8 +226,8 @@ func RunTask() model.ScanOutcome {
 		return model.ScanFailed("GitHub scan completed with errors: " + err.Error())
 	}
 	color.Debug.Print("Complete the scan of Github\n")
-	return model.ScanSuccess(fmt.Sprintf("Completed %d code, %d issue, %d gist rules",
-		len(codeRules), len(issueRules), len(gistRules)))
+	return model.ScanSuccess(fmt.Sprintf("Completed %d code, %d repository, %d issue, %d gist rules",
+		len(codeRules), len(repositoryRules), len(issueRules), len(gistRules)))
 }
 
 func (c *Client) GetCommiter(ctx context.Context, owner, repo string) string {

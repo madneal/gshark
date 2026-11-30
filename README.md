@@ -252,13 +252,16 @@ Create a [fine-grained personal access token](https://github.com/settings/person
 
 ### Rule Configuration
 
-GitHub and GitLab rules use the search syntax of the corresponding provider. Configure the rule content as the expression you would search for on that provider. GitHub rules reuse the same token across three surfaces:
+GitHub and GitLab rules use the search syntax of the corresponding provider. Configure the rule content as the expression you would search for on that provider. GitHub rules reuse the same token across four surfaces:
 
 * `github` — repository code search (`in:file`)
+* `github_repository` — repository discovery through README contents (`in:readme`)
 * `github_issue` — issues and pull requests (`in:title,body,comments`; you can add `is:issue` or `is:pr`)
 * `gist` — public Gist search; the scanner then loads matching gist files through the official Gist API
 
-One rule can enable several types at once, for example `github,github_issue,gist`.
+Use `github_repository` when you know a keyword but not the repository or organization. For example, `example_secret in:readme` uses GitHub Repository Search, then GShark loads the preferred README and validates the current contents before saving a result. If `in:` is omitted, GShark adds `in:readme`. Add a local match regex when using `OR` or grouped search expressions so GShark can revalidate the current README safely. This surface does not apply extension filters. GitHub excludes forks by default; add `fork:true` when they should be included. The Search API returns at most 1,000 results for one query, and the scan log reports truncated or incomplete searches.
+
+One rule can enable several types, but do not combine `github` and `github_repository` when its content contains surface-specific qualifiers such as `in:readme`.
 
 You can download the rule import template CSV file, then batch import rules.
 
@@ -267,7 +270,7 @@ You can download the rule import template CSV file, then batch import rules.
 
 ### Filter Configuration
 
-Filters currently apply to GitHub surfaces. `keyword` filters apply to `github`, `github_issue`, and `gist`. `extension` filters apply to `github` code search and `gist` search. Both classes can be configured as a blacklist or whitelist.
+Filters currently apply to GitHub surfaces. `keyword` filters apply to `github`, `github_repository`, `github_issue`, and `gist`. `extension` filters apply to `github` code search and `gist` search, not README repository search. Both classes can be configured as a blacklist or whitelist.
 
 For more information, you can refer to this [video](https://www.bilibili.com/video/BV1aG4y1c72N/?vd_source=ef4657ebf0549af8755f75118b6e81bb).
 
