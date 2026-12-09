@@ -105,45 +105,45 @@
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4);
       backdrop-filter: blur(12px);
 
-      // Override Element Plus dark fill (#141414) so fields match the card
-      --el-fill-color-blank: #334155;
-      --el-input-bg-color: #334155;
-      --el-input-text-color: #f1f5f9;
-      --el-input-placeholder-color: #94a3b8;
-      --el-input-border-color: #475569;
+      // Login fields stay light regardless of the application theme.
+      --el-fill-color-blank: #f8fafc;
+      --el-input-bg-color: #f8fafc;
+      --el-input-text-color: #0f172a;
+      --el-input-placeholder-color: #475569;
+      --el-input-border-color: #94a3b8;
       --el-input-hover-border-color: #60a5fa;
       --el-input-focus-border-color: #3b82f6;
-      --el-text-color-placeholder: #94a3b8;
+      --el-text-color-placeholder: #475569;
 
       .el-form-item {
         margin-bottom: 20px;
       }
 
-      .el-input__wrapper {
-        background-color: #334155 !important;
-        box-shadow: 0 0 0 1px #475569 inset !important;
+      :deep(.el-input__wrapper) {
+        background-color: #f8fafc !important;
+        box-shadow: 0 0 0 1px #94a3b8 inset !important;
       }
 
-      .el-input__wrapper:hover {
+      :deep(.el-input__wrapper:hover) {
         box-shadow: 0 0 0 1px #60a5fa inset !important;
       }
 
-      .el-input__wrapper.is-focus {
+      :deep(.el-input__wrapper.is-focus) {
         box-shadow: 0 0 0 1px #3b82f6 inset, 0 0 0 3px rgba(59, 130, 246, 0.2) !important;
       }
 
-      .el-input__inner {
-        color: #f1f5f9 !important;
+      :deep(.el-input__inner) {
+        color: #0f172a !important;
         background-color: transparent !important;
 
         &::placeholder {
-          color: #94a3b8;
+          color: #475569;
         }
       }
 
-      .el-input__suffix,
-      .el-input__suffix .el-icon {
-        color: #94a3b8;
+      :deep(.el-input__suffix),
+      :deep(.el-input__suffix .el-icon) {
+        color: #475569;
       }
 
       .el-button--primary {
