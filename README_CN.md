@@ -253,13 +253,16 @@ npm run serve
 
 ### 规则配置
 
-GitHub 和 GitLab 规则使用对应平台的搜索语法。规则内容应填写在该平台上实际使用的搜索表达式。同一套 GitHub Token 会覆盖三个搜索面：
+GitHub 和 GitLab 规则使用对应平台的搜索语法。规则内容应填写在该平台上实际使用的搜索表达式。同一套 GitHub Token 会覆盖四个搜索面：
 
 * `github`：仓库代码搜索（`in:file`）
+* `github_repository`：通过 README 内容发现仓库（`in:readme`）
 * `github_issue`：Issue 和 PR（默认 `in:title,body,comments`，也可自行加 `is:issue` / `is:pr`）
 * `gist`：公开 Gist 搜索，命中后再通过官方 Gist API 拉取文件内容
 
-同一条规则可以勾选多种类型，例如 `github,github_issue,gist`。
+只有关键词、不知道仓库或组织时，可以使用 `github_repository`。例如 `example_secret in:readme` 会调用 GitHub Repository Search，随后由 GShark 获取首选 README，并验证当前内容后再保存结果。省略 `in:` 时，GShark 会自动补上 `in:readme`。使用 `OR` 或分组搜索表达式时，请同时配置本地匹配正则，确保 GShark 能安全复核当前 README。该搜索面不应用扩展名过滤器。GitHub 默认排除 fork；需要覆盖时请加入 `fork:true`。Search API 对单条查询最多返回 1,000 条结果，截断或不完整会记录在扫描日志中。
+
+同一条规则可以勾选多种类型，但内容包含 `in:readme` 等搜索面专用限定词时，不要同时选择 `github` 和 `github_repository`。
 
 您可以下载规则导入模板 CSV 文件，然后批量导入规则。
 
@@ -267,7 +270,7 @@ GitHub 和 GitLab 规则使用对应平台的搜索语法。规则内容应填�
 
 ### 过滤器配置
 
-过滤器目前针对 GitHub 相关扫描。`keyword` 适用于 `github`、`github_issue` 和 `gist`；`extension` 适用于 `github` 代码搜索和 `gist`。两类都可以配置为黑名单或白名单。
+过滤器目前针对 GitHub 相关扫描。`keyword` 适用于 `github`、`github_repository`、`github_issue` 和 `gist`；`extension` 适用于 `github` 代码搜索和 `gist`，不适用于 README 仓库搜索。两类都可以配置为黑名单或白名单。
 
 更多信息，您可以参考这个[视频](https://www.bilibili.com/video/BV1aG4y1c72N/?vd_source=ef4657ebf0549af8755f75118b6e81bb)。
 

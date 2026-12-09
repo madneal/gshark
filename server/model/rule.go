@@ -4,6 +4,11 @@ import (
 	"github.com/madneal/gshark/global"
 )
 
+const (
+	RuleTypeGitHubRepository       = "github_repository"
+	RuleTypeGitHubRepositoryLegacy = "repository"
+)
+
 type Rule struct {
 	global.GVA_MODEL
 	RuleType     string `json:"ruleType" form:"ruleType" gorm:"costringype;uniqueIndex:idx_rule;rule_type:varchar(200);size:200;"`

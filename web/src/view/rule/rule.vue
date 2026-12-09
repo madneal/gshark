@@ -113,7 +113,11 @@
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="规则内容:" required>
-          <el-input v-model="formData.content" clearable placeholder="请输入关键词内容" />
+          <el-input
+            v-model="formData.content"
+            clearable
+            placeholder="例如：ghp_；README 仓库搜索可填写 ghp_ in:readme"
+          />
         </el-form-item>
         <el-form-item label="本地匹配正则:">
           <el-input
@@ -121,7 +125,7 @@
             type="textarea"
             :rows="3"
             clearable
-            placeholder="可选，仅对返回的代码片段进行本地校验"
+            placeholder="可选，对返回的代码或 README 内容进行本地校验"
           />
         </el-form-item>
         <el-form-item label="规则名称:">
@@ -174,9 +178,19 @@ export default {
         desc: "",
         status: true,
       },
-      types: ["github", "github_issue", "gist", "gitlab", "sourcegraph", "domain", "postman"],
+      types: [
+        "github",
+        "github_repository",
+        "github_issue",
+        "gist",
+        "gitlab",
+        "sourcegraph",
+        "domain",
+        "postman",
+      ],
       typeLabels: {
         github: "github",
+        github_repository: "GitHub 仓库（README）",
         github_issue: "github issue/pr",
         gist: "gist",
         gitlab: "gitlab",
