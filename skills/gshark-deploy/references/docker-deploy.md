@@ -153,7 +153,7 @@ docker logs --tail 15 gshark-web
 
 Confirm:
 - `gshark-mysql` is `healthy` with existing data intact.
-- `restarts=0` for `server`, `web`, and `scan`.
+- `restarts=0` for `server`, `web`, and (if enabled) `scan`.
 - `server` logs show `register table success` and `server run success on :8888`.
 - `web` returns `200` and `/api/init/checkdb` returns `needInit: false`.
-- `scan` (if running) stays up with no DB/proxy errors.
+- `scan` (if running): stays up with `register table success` and no DB/config/proxy errors. If no provider tokens/rules are configured yet, note that only runtime liveness was verified and actual scanning requires configuring tokens and rules in the Web UI first.

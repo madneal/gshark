@@ -146,3 +146,5 @@ curl --noproxy '*' -fsSI http://127.0.0.1:80/ | head -n 5
 tail -n 30 /opt/gshark/serve.log 2>/dev/null || journalctl -u gshark-serve -n 30 --no-pager
 tail -n 30 /opt/gshark/scan.log  2>/dev/null || journalctl -u gshark-scan -n 30 --no-pager
 ```
+
+Note on `gshark scan`: on a fresh deployment without configured provider tokens and enabled rules, `scan` skips unconfigured providers and sleeps 15 minutes — verify only process liveness and DB startup (`register table success`, no DB/config/panic errors), and state explicitly that end-to-end provider scanning is not yet verifiable until tokens and rules are configured.

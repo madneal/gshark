@@ -35,9 +35,12 @@ Safely deploy a new GShark instance or upgrade an existing one with zero data lo
      - `GET http://<host>:<web_port>/` → `200`
      - `POST http://<host>:<web_port>/api/init/checkdb` → `needInit: false` (after init) or `POST /api/base/captcha` → `code: 0`
    - Check `server` logs for `register table success` and `server run success`.
-   - If `scan` is enabled: wait at least 15–20 seconds, confirm `RestartCount == 0` (or process stays up), inspect recent `scan` logs for normal provider activity (missing provider token messages are expected until configured; connection/DB/proxy errors are failures), and verify resource guardrails (`512m` memory, `1` CPU, `GOMEMLIMIT=384MiB` in Docker).
+   - Handle `scan` verification based on actual state:
+     - **Fresh install without `scan` enabled (default)**: do not start `scan` just to test it; verify `mysql`, `server`, and `web` only, and tell the user to configure provider tokens & rules before starting `scan`.
+     - **`scan` running, no provider tokens/rules configured yet**: verify **runtime liveness only** (wait 15–20s, confirm `RestartCount == 0` / process alive, `register table success`, no DB/config/panic errors, and resource guardrails active in Docker). Explicitly report that **actual provider scanning cannot be verified until tokens and enabled rules are configured** (skipped-provider logs are expected).
+     - **`scan` running with existing tokens/rules (e.g., upgrades)**: verify runtime liveness plus active scan activity for configured providers with no DB/proxy/connection failures (missing-token skips on unused providers remain expected).
 5. **Report cleanly**
-   - Include: mode (fresh vs upgrade), deployed version/tag, access URL, component statuses, SQL migration status (explicitly state when none was needed), preserved data/config paths, and any warnings.
+   - Include: mode (fresh vs upgrade), deployed version/tag, access URL, component statuses, SQL migration status (explicitly state when none was needed), preserved data/config paths, scanner verification scope (liveness-only vs active scan vs not yet started), and any warnings.
    - Remind non-local deployments to change default admin credentials (`gshark / gshark`) and default `jwt.signing-key` (`qmPlus`), and remind users to configure provider tokens & rules before expecting scan findings.
 
 ## Hard Rules
@@ -46,4 +49,4 @@ Safely deploy a new GShark instance or upgrade an existing one with zero data lo
 - **Never run `scripts/quick-release.sh` on a host with existing Nginx sites or during an in-place upgrade** — it overwrites the main `nginx.conf` and wipes its working directory.
 - **Never overwrite user `config.yaml` or custom compose files without a backup.**
 - **Never print database passwords, JWT signing keys, provider tokens, or proxy credentials** in user-facing replies or command summaries.
-- **Never claim success before verifying HTTP, `/api/` proxy, logs, and scanner stability.** If any check fails, stop and report the exact failing check without silently deleting data.
+- **Never claim success before verifying HTTP, `/api/` proxy, logs, and (when `scan` is running) scanner stability; never claim end-to-end scanning works when no provider tokens/rules are configured.** If any check fails, stop and report the exact failing check without silently deleting data.
