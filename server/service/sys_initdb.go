@@ -135,6 +135,7 @@ func InitDB(conf request.InitDB) error {
 		model.Repo{},
 		model.Task{},
 		model.ScanLog{},
+		model.BountyProgram{},
 	)
 	if err != nil {
 		return err

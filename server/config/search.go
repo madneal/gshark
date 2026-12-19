@@ -6,4 +6,7 @@ type Search struct {
 	GitlabBatchSize     int    `mapstructure:"gitlab-batch-size" json:"gitlab-batch-size" yaml:"gitlab-batch-size"`
 	SourcegraphURL      string `mapstructure:"sourcegraph-url" json:"sourcegraph-url" yaml:"sourcegraph-url"`
 	SourcegraphToken    string `mapstructure:"sourcegraph-token" json:"sourcegraph-token" yaml:"sourcegraph-token"`
+	HackerOneUsername   string `mapstructure:"hackerone-username" json:"hackeroneUsername" yaml:"hackerone-username"`
+	HackerOneToken      string `mapstructure:"hackerone-token" json:"hackeroneToken" yaml:"hackerone-token"`
+	BountyFeedURL       string `mapstructure:"bounty-feed-url" json:"bountyFeedUrl" yaml:"bounty-feed-url"`
 }

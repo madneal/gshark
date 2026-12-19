@@ -71,6 +71,32 @@
 
       <section class="config-section">
         <div class="section-header">
+          <h2>众测平台集成（HackerOne API）</h2>
+        </div>
+        <el-alert
+          title="选填。配置 HackerOne 个人 API Token 后，可在「众测项目」页面直接拉取你的私密邀请项目与最新结构化 Scope；不配置也可直接使用免 Token 公开项目库。"
+          type="info"
+          :closable="false"
+          show-icon
+        />
+        <div class="field-grid two" style="margin-top: 14px">
+          <el-form-item label="HackerOne Username">
+            <el-input v-model="config.search.hackeroneUsername" placeholder="HackerOne 账号用户名"></el-input>
+          </el-form-item>
+          <el-form-item label="HackerOne API Token">
+            <el-input v-model="config.search.hackeroneToken" type="password" show-password placeholder="在 HackerOne Settings -> API Token 生成"></el-input>
+          </el-form-item>
+          <el-form-item label="公开项目库 Feed URL（可选）" style="grid-column: 1 / -1">
+            <el-input
+              v-model="config.search.bountyFeedUrl"
+              placeholder="留空默认使用 arkadiyt/bounty-targets-data hackerone_data.json"
+            ></el-input>
+          </el-form-item>
+        </div>
+      </section>
+
+      <section class="config-section">
+        <div class="section-header">
           <h2>JWT签名</h2>
         </div>
         <div class="field-grid one">
@@ -234,6 +260,7 @@ export default {
         mysql: {},
         zap: {},
         local: {},
+        search: {},
         email: {},
         wechat: {}
       },
@@ -248,6 +275,9 @@ export default {
       const res = await getSystemConfig();
       if (res.code === 0) {
         this.config = res.data.config;
+        if (!this.config.search) {
+          this.config.search = {};
+        }
         this.normalizeAIProviders();
       }
     },
