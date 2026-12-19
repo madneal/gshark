@@ -95,6 +95,17 @@ cd gshark
 ./scripts/quick-release.sh --file ./gshark_linux_amd64.zip
 ```
 
+## 使用 AI Agent 自动部署与更新
+
+如果你使用支持 Agent Skills 的 AI 工具（如 Claude Code、Codex、Antigravity 等），本仓库在 [`skills/gshark-deploy/SKILL.md`](skills/gshark-deploy/SKILL.md) 内置了一套面向外部用户的部署与更新 Skill，可自动完成环境预检、Docker Compose 或 Release 包的首次部署与平滑升级、`sql.md` 增量核查、代理/共享 Nginx 隔离以及启动后健康验收。
+
+```bash
+# 通过 skills.sh CLI 安装该 Skill
+npx skills add madneal/gshark --skill gshark-deploy
+```
+
+也可以在克隆仓库后，直接让你的 AI Agent 读取 `skills/gshark-deploy/SKILL.md` 并执行部署或升级。
+
 ## 手动部署
 
 ### 环境要求
