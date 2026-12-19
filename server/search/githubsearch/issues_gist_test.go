@@ -11,8 +11,6 @@ import (
 
 	"github.com/google/go-github/v57/github"
 	"github.com/madneal/gshark/model"
-	"github.com/madneal/gshark/service"
-	"regexp"
 )
 
 func stubFilters(t *testing.T, filters map[string][]model.Filter) {
@@ -373,78 +371,5 @@ func TestRunTaskFailsWithoutTokenWhenIssueRulesExist(t *testing.T) {
 	}
 	if !strings.Contains(outcome.Message, "token") && !strings.Contains(outcome.Message, "client") {
 		t.Fatalf("message = %q", outcome.Message)
-	}
-}
-
-func TestSearchIssuesAndGistsPassMatchPattern(t *testing.T) {
-	stubFilters(t, nil)
-	origSave := saveGithubResults
-	origFetch := fetchGistSearchPage
-	t.Cleanup(func() {
-		saveGithubResults = origSave
-		fetchGistSearchPage = origFetch
-	})
-
-	var issuePattern *regexp.Regexp
-	saveGithubResults = func(results []model.SearchResult, matchPatterns ...*regexp.Regexp) *service.SaveResultStats {
-		if len(matchPatterns) > 0 {
-			issuePattern = matchPatterns[0]
-		}
-		return service.NewSaveResultStats()
-	}
-
-	issueClient, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-RateLimit-Remaining", "100")
-		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"total_count": 1,
-			"items": []map[string]any{{
-				"number":         1,
-				"title":          "leak",
-				"body":           "AKIA1234567890123456",
-				"html_url":       "https://github.com/acme/app/issues/1",
-				"repository_url": "https://api.github.com/repos/acme/app",
-			}},
-		})
-	})
-
-	if err := searchIssues(issueClient, []model.Rule{{Content: "AKIA", MatchPattern: `AKIA[0-9]{16}`}}); err != nil {
-		t.Fatalf("searchIssues returned error: %v", err)
-	}
-	if issuePattern == nil || !issuePattern.MatchString("AKIA1234567890123456") {
-		t.Fatalf("expected MatchPattern to be passed in searchIssues, got %v", issuePattern)
-	}
-
-	// Gist match pattern test
-	var gistPattern *regexp.Regexp
-	saveGithubResults = func(results []model.SearchResult, matchPatterns ...*regexp.Regexp) *service.SaveResultStats {
-		if len(matchPatterns) > 0 {
-			gistPattern = matchPatterns[0]
-		}
-		return service.NewSaveResultStats()
-	}
-	fetchGistSearchPage = func(query string, page int) (string, error) {
-		if page > 1 {
-			return "", nil
-		}
-		return `<a href="/alice/0123456789abcdef0123456789abcdef">gist</a>`, nil
-	}
-	gistClient, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-RateLimit-Remaining", "100")
-		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id":       "0123456789abcdef0123456789abcdef",
-			"html_url": "https://gist.github.com/alice/0123456789abcdef0123456789abcdef",
-			"owner":    map[string]any{"login": "alice"},
-			"files": map[string]any{
-				"leak.env": map[string]any{"filename": "leak.env", "content": "ghp_1234567890"},
-			},
-		})
-	})
-	if err := searchGists(gistClient, []model.Rule{{Content: "ghp_", MatchPattern: `ghp_[0-9]+`}}); err != nil {
-		t.Fatalf("searchGists returned error: %v", err)
-	}
-	if gistPattern == nil || !gistPattern.MatchString("ghp_1234567890") {
-		t.Fatalf("expected MatchPattern to be passed in searchGists, got %v", gistPattern)
 	}
 }

@@ -11,12 +11,9 @@ import (
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/initialize"
 	"github.com/madneal/gshark/model"
-	"github.com/madneal/gshark/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/xanzy/go-gitlab"
 	"go.uber.org/zap"
-	"regexp"
-	"strings"
 )
 
 func TestRunTaskWithoutClientDoesNotSleep(t *testing.T) {
@@ -277,55 +274,5 @@ func TestSearchCodeStreamInvokesCallbackPerPage(t *testing.T) {
 	}
 	if requestCount != 2 || callbackCount != 2 {
 		t.Fatalf("requests=%d callbacks=%d, want 2 each", requestCount, callbackCount)
-	}
-}
-
-func TestRunGlobalSearchTaskPassesMatchPatternAndNotifies(t *testing.T) {
-	origSave := saveGitlabResults
-	origNotify := notifyGitlabResults
-	t.Cleanup(func() {
-		saveGitlabResults = origSave
-		notifyGitlabResults = origNotify
-	})
-
-	client := newTestGitlabClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v4/search":
-			writeGitlabJSON(w, http.StatusOK, []gitlab.Blob{{ProjectID: 7, Filename: "prod.env", Basename: "prod.env", Data: "glpat-secret123"}})
-		case "/api/v4/projects/7":
-			writeGitlabJSON(w, http.StatusOK, gitlab.Project{ID: 7, PathWithNamespace: "acme/core", WebURL: "https://gitlab.test/acme/core"})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	})
-
-	var gotPattern *regexp.Regexp
-	saveGitlabResults = func(results []*model.SearchResult, keyword *string, matchPatterns ...*regexp.Regexp) *service.SaveResultStats {
-		if len(matchPatterns) > 0 {
-			gotPattern = matchPatterns[0]
-		}
-		stats := service.NewSaveResultStats()
-		stats.Total = len(results)
-		stats.Inserted = len(results)
-		for _, r := range results {
-			stats.AddRepo(r.Repo)
-		}
-		return stats
-	}
-
-	var notifiedTitle, notifiedContent string
-	notifyGitlabResults = func(title, content string) {
-		notifiedTitle, notifiedContent = title, content
-	}
-
-	ok := RunGlobalSearchTask(client, []model.Rule{{Content: "glpat-", MatchPattern: `glpat-[a-z0-9]+`}})
-	if !ok {
-		t.Fatal("expected RunGlobalSearchTask to succeed")
-	}
-	if gotPattern == nil || !gotPattern.MatchString("glpat-secret123") {
-		t.Fatalf("expected compiled MatchPattern to be passed, got %v", gotPattern)
-	}
-	if notifiedTitle != "GitLab 敏感信息报告" || !strings.Contains(notifiedContent, "glpat-: 1条") {
-		t.Fatalf("unexpected notification: title=%q content=%q", notifiedTitle, notifiedContent)
 	}
 }

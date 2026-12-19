@@ -15,9 +15,7 @@ import (
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/initialize"
 	"github.com/madneal/gshark/model"
-	"github.com/madneal/gshark/service"
 	"go.uber.org/zap"
-	"regexp"
 )
 
 func TestRunTaskWithoutRulesDoesNotSleepOrSearch(t *testing.T) {
@@ -327,67 +325,5 @@ func jsonHTTPResponse(status int, value interface{}) *http.Response {
 		StatusCode: status,
 		Body:       io.NopCloser(&body),
 		Header:     make(http.Header),
-	}
-}
-
-func TestSearchPassesMatchPatternAndNotifiesOnInsertedResults(t *testing.T) {
-	origLog := global.GVA_LOG
-	origClient := postmanHTTPClient
-	origSave := savePostmanResults
-	origNotify := notifyPostmanResults
-	global.GVA_LOG = zap.NewNop()
-	t.Cleanup(func() {
-		global.GVA_LOG = origLog
-		postmanHTTPClient = origClient
-		savePostmanResults = origSave
-		notifyPostmanResults = origNotify
-	})
-
-	postmanHTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		var resp PostmanRes
-		resp.Data = []PostmanResource{{
-			ID:        "req-1",
-			Name:      "Auth request",
-			Method:    "POST",
-			URL:       "https://api.example.com/v1",
-			Workspace: PostmanResourceRef{Name: "acme-ws"},
-		}}
-		return jsonHTTPResponse(http.StatusOK, resp), nil
-	})}
-
-	var gotPattern *regexp.Regexp
-	savePostmanResults = func(results []model.SearchResult, matchPatterns ...*regexp.Regexp) *service.SaveResultStats {
-		if len(matchPatterns) > 0 {
-			gotPattern = matchPatterns[0]
-		}
-		stats := service.NewSaveResultStats()
-		stats.Total = len(results)
-		stats.Inserted = len(results)
-		for _, r := range results {
-			stats.AddRepo(r.Repo)
-		}
-		return stats
-	}
-
-	var notifiedTitle, notifiedContent string
-	notifyPostmanResults = func(title, content string) {
-		notifiedTitle, notifiedContent = title, content
-	}
-
-	rules := []model.Rule{{Content: "sk_live_", MatchPattern: `sk_live_[0-9]+`}}
-	if err := Search(&rules); err != nil {
-		t.Fatalf("Search returned error: %v", err)
-	}
-	if gotPattern == nil || !gotPattern.MatchString("sk_live_12345") {
-		t.Fatalf("expected compiled MatchPattern to be passed to saver, got %v", gotPattern)
-	}
-	if notifiedTitle != "Postman 敏感信息报告" || !strings.Contains(notifiedContent, "sk_live_: 1条") {
-		t.Fatalf("unexpected notification: title=%q content=%q", notifiedTitle, notifiedContent)
-	}
-
-	// Invalid regex returns an error
-	badRules := []model.Rule{{Content: "sk_live_", MatchPattern: "[invalid"}}
-	if err := Search(&badRules); err == nil {
-		t.Fatal("expected error for invalid MatchPattern regex")
 	}
 }

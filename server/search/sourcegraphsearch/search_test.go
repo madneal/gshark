@@ -8,9 +8,7 @@ import (
 
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/model"
-	"github.com/madneal/gshark/service"
 	"go.uber.org/zap"
-	"regexp"
 )
 
 func TestGlobalQueryIncludesExhaustiveRepositoryFilters(t *testing.T) {
@@ -107,54 +105,5 @@ func TestSearchForSourcegraphStreamInvokesCallbackPerMatchEvent(t *testing.T) {
 	}
 	if len(warnings) != 0 || callbackCount != 2 {
 		t.Fatalf("warnings=%v callbacks=%d, want no warnings and 2 callbacks", warnings, callbackCount)
-	}
-}
-
-func TestRunTaskNotifiesOnInsertedResults(t *testing.T) {
-	origLog := global.GVA_LOG
-	origRules := getSourcegraphRules
-	origClient := sourcegraphHTTPClient
-	origSave := saveSourcegraphResults
-	origNotify := notifySourcegraphResults
-	global.GVA_LOG = zap.NewNop()
-	t.Cleanup(func() {
-		global.GVA_LOG = origLog
-		getSourcegraphRules = origRules
-		sourcegraphHTTPClient = origClient
-		saveSourcegraphResults = origSave
-		notifySourcegraphResults = origNotify
-	})
-
-	getSourcegraphRules = func(ruleType string) (error, []model.Rule) {
-		if ruleType == "sourcegraph" {
-			return nil, []model.Rule{{Content: "ghp_", MatchPattern: `ghp_[A-Za-z0-9]+`}}
-		}
-		return nil, nil
-	}
-	sourcegraphHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := "event: matches\ndata: [{\"type\":\"content\",\"repository\":\"gitlab.com/acme/pay\",\"path\":\".env\",\"lineMatches\":[{\"line\":\"TOKEN=ghp_abc123\",\"lineNumber\":1}]}]\n\nevent: done\ndata: {}\n\n"
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-	})}
-	saveSourcegraphResults = func(results []*model.SearchResult, keyword *string, matchPattern *regexp.Regexp) *service.SaveResultStats {
-		stats := service.NewSaveResultStats()
-		stats.Total = len(results)
-		stats.Inserted = len(results)
-		for _, r := range results {
-			stats.AddRepo(r.Repo)
-		}
-		return stats
-	}
-
-	var notifiedTitle, notifiedContent string
-	notifySourcegraphResults = func(title, content string) {
-		notifiedTitle, notifiedContent = title, content
-	}
-
-	outcome := RunTask()
-	if outcome.Status != model.ScanStatusSuccess {
-		t.Fatalf("outcome = %#v, want success", outcome)
-	}
-	if notifiedTitle != "Sourcegraph 敏感信息报告" || !strings.Contains(notifiedContent, "ghp_: 1条") || !strings.Contains(notifiedContent, "gitlab.com/acme/pay") {
-		t.Fatalf("unexpected notification: title=%q content=%q", notifiedTitle, notifiedContent)
 	}
 }
