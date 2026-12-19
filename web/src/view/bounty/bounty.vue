@@ -1,20 +1,15 @@
 <template>
   <div class="bounty-page">
     <el-tabs v-model="activeTab" class="bounty-tabs" @tab-change="handleTabChange">
-      <el-tab-pane label="已监控项目" name="monitored">
+      <el-tab-pane label="已监控 HackerOne 项目" name="monitored">
         <div class="search-term bounty-toolbar">
           <el-form :inline="true" :model="programQuery" class="toolbar-form">
-            <el-form-item label="平台">
-              <el-select v-model="programQuery.platform" clearable placeholder="全部平台" style="width: 140px">
-                <el-option v-for="item in platformOptions" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
-            </el-form-item>
             <el-form-item label="关键词">
               <el-input
                 v-model="programQuery.query"
                 clearable
                 placeholder="项目名 / Handle / 域名"
-                style="width: 220px"
+                style="width: 240px"
                 @keyup.enter="loadPrograms(1)"
               />
             </el-form-item>
@@ -23,20 +18,12 @@
             </el-form-item>
           </el-form>
           <div class="toolbar-actions">
-            <el-button type="primary" @click="openCreateDialog">粘贴导入国内众测 / 自定义</el-button>
-            <el-button @click="activeTab = 'discover'">发现 HackerOne 项目</el-button>
+            <el-button type="primary" @click="activeTab = 'discover'">发现并导入 HackerOne 项目</el-button>
           </div>
         </div>
 
-        <el-table v-loading="programsLoading" :data="programs" border stripe style="width: 100%" empty-text="还没有监控中的众测项目，可从 HackerOne 导入或直接粘贴国内众测范围">
-          <el-table-column label="平台" width="115">
-            <template #default="{ row }">
-              <el-tag :type="platformTagType(row.platform)" size="small" effect="dark">
-                {{ platformLabel(row.platform) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="项目" min-width="200">
+        <el-table v-loading="programsLoading" :data="programs" border stripe style="width: 100%" empty-text="还没有监控中的 HackerOne 项目，点击右上角「发现并导入 HackerOne 项目」即可添加">
+          <el-table-column label="项目" min-width="220">
             <template #default="{ row }">
               <div class="program-name-cell">
                 <a v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" class="program-link">
@@ -46,12 +33,13 @@
                 <div class="program-meta">
                   <span class="handle-text">{{ row.handle }}</span>
                   <el-tag v-if="row.offersBounties" type="success" size="small">有赏金</el-tag>
+                  <el-tag v-else type="info" size="small">VDP</el-tag>
                   <el-tag v-if="row.isPrivate" type="warning" size="small">私密邀请</el-tag>
                 </div>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="资产范围" min-width="240">
+          <el-table-column label="资产范围" min-width="260">
             <template #default="{ row }">
               <div class="target-tags">
                 <el-tag
@@ -219,65 +207,31 @@
       </el-tab-pane>
     </el-tabs>
 
-    <!-- Create / Edit Domestic or Custom Program Dialog -->
-    <el-dialog
-      v-model="programDialogVisible"
-      :title="isEditing ? '编辑众测项目' : '导入国内众测 / 自定义项目'"
-      width="680px"
-    >
-      <el-form :model="form" label-width="105px">
-        <el-form-item label="所属平台">
-          <el-select v-model="form.platform" :disabled="isEditing" style="width: 220px">
-            <el-option v-for="item in platformOptions" :key="item.value" :label="item.label" :value="item.value" />
-          </el-select>
+    <!-- Edit Monitored HackerOne Program Dialog -->
+    <el-dialog v-model="editDialogVisible" title="编辑 HackerOne 项目配置" width="640px">
+      <el-form :model="editForm" label-width="100px">
+        <el-form-item label="项目名称">
+          <el-input v-model="editForm.name" />
         </el-form-item>
-        <el-form-item label="项目名称" required>
-          <el-input v-model="form.name" placeholder="例如：某金融专属众测 / 补天公益-某某厂商" />
+        <el-form-item label="提交页 URL">
+          <el-input v-model="editForm.submissionUrl" />
         </el-form-item>
-        <el-form-item label="项目主页 URL">
-          <el-input v-model="form.url" placeholder="可选，项目详情页链接" />
-        </el-form-item>
-        <el-form-item label="漏洞提交页">
-          <el-input v-model="form.submissionUrl" placeholder="可选，挖到泄露后一键跳转的提交地址" />
-        </el-form-item>
-        <el-form-item label="赏金项目">
-          <el-switch v-model="form.offersBounties" />
-        </el-form-item>
-
-        <el-form-item label="粘贴资产文本">
-          <div class="paste-box">
-            <el-input
-              v-model="rawScopeText"
-              type="textarea"
-              :rows="4"
-              placeholder="直接粘贴补天/漏洞盒子/SRC 项目范围正文、域名列表、URL 或 HackerOne CSV，点击下方「智能提取资产」自动清洗"
-            />
-            <div class="paste-actions">
-              <el-button size="small" type="primary" plain :loading="extracting" @click="handleExtractTargets">
-                智能提取资产
-              </el-button>
-              <span class="sub-text">支持 *.domain.com、URL、GitHub 组织/仓库及中文公告混排文本</span>
-            </div>
-          </div>
-        </el-form-item>
-
         <el-form-item label="资产列表" required>
           <div class="targets-editor">
             <div class="target-tags">
               <el-tag
-                v-for="(t, idx) in form.targets"
+                v-for="(t, idx) in editForm.targets"
                 :key="t"
                 closable
                 size="small"
-                @close="form.targets.splice(idx, 1)"
+                @close="editForm.targets.splice(idx, 1)"
               >{{ t }}</el-tag>
-              <span v-if="form.targets.length === 0" class="sub-text">暂无资产，请粘贴提取或手动添加</span>
             </div>
             <div class="manual-add-row">
               <el-input
                 v-model="newTargetInput"
                 size="small"
-                placeholder="手动补充域名或关键词，回车添加"
+                placeholder="补充域名或组织，回车添加"
                 style="width: 260px"
                 @keyup.enter="appendManualTarget"
               />
@@ -285,14 +239,13 @@
             </div>
           </div>
         </el-form-item>
-
         <el-form-item label="扫描源">
-          <el-checkbox-group v-model="form.providerList">
+          <el-checkbox-group v-model="editForm.providerList">
             <el-checkbox v-for="p in providerOptions" :key="p.value" :value="p.value">{{ p.label }}</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="规则模板">
-          <el-radio-group v-model="form.preset">
+          <el-radio-group v-model="editForm.preset">
             <el-radio value="bounty">实战高危（云密钥 + 敏感凭据 + 数据库 + 正则降噪）</el-radio>
             <el-radio value="cloud">仅云密钥（AKIA / LTAI / AKID）</el-radio>
             <el-radio value="minimal">原样单条</el-radio>
@@ -300,10 +253,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="programDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitProgramForm">
-          {{ isEditing ? "保存并同步规则" : "创建并生成规则" }}
-        </el-button>
+        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingEdit" @click="submitEditForm">保存并同步规则</el-button>
       </template>
     </el-dialog>
 
@@ -340,7 +291,6 @@
 <script>
 import {
   discoverBountyPrograms,
-  extractBountyTargets,
   getBountyProgramList,
   createBountyProgram,
   updateBountyProgram,
@@ -357,13 +307,6 @@ export default {
   data() {
     return {
       activeTab: "monitored",
-      platformOptions: [
-        { label: "HackerOne", value: "hackerone" },
-        { label: "补天", value: "butian" },
-        { label: "漏洞盒子", value: "vulbox" },
-        { label: "厂商 SRC", value: "src" },
-        { label: "自定义", value: "custom" },
-      ],
       providerOptions: [
         { label: "GitHub 代码", value: "github" },
         { label: "Postman", value: "postman" },
@@ -373,16 +316,14 @@ export default {
         { label: "Gists", value: "gist" },
         { label: "子域名扫描", value: "domain" },
       ],
-      // Monitored programs state
       programsLoading: false,
       programs: [],
-      programQuery: { platform: "", query: "" },
+      programQuery: { query: "" },
       programPage: 1,
       programPageSize: 20,
       programTotal: 0,
       syncingId: null,
 
-      // Discover H1 state
       discoverLoading: false,
       discoverLoaded: false,
       discoveredList: [],
@@ -397,17 +338,11 @@ export default {
       discoverPageSize: 20,
       discoverTotal: 0,
 
-      // Create / Edit dialog
-      programDialogVisible: false,
-      isEditing: false,
-      submitting: false,
-      extracting: false,
-      rawScopeText: "",
+      editDialogVisible: false,
+      savingEdit: false,
       newTargetInput: "",
-      form: {
+      editForm: {
         ID: 0,
-        platform: "butian",
-        handle: "",
         name: "",
         url: "",
         submissionUrl: "",
@@ -418,7 +353,6 @@ export default {
         status: true,
       },
 
-      // H1 import dialog
       h1ImportDialogVisible: false,
       importingH1: false,
       selectedH1: null,
@@ -433,23 +367,6 @@ export default {
   },
   methods: {
     formatDate,
-    platformLabel(p) {
-      return {
-        hackerone: "HackerOne",
-        butian: "补天",
-        vulbox: "漏洞盒子",
-        src: "厂商 SRC",
-        custom: "自定义",
-      }[p] || p;
-    },
-    platformTagType(p) {
-      return {
-        hackerone: "primary",
-        butian: "danger",
-        vulbox: "warning",
-        src: "success",
-      }[p] || "info";
-    },
     presetLabel(preset) {
       return {
         bounty: "实战高危",
@@ -480,7 +397,6 @@ export default {
         const res = await getBountyProgramList({
           page,
           pageSize: this.programPageSize,
-          platform: this.programQuery.platform,
           query: this.programQuery.query,
         });
         if (res.code === 0) {
@@ -524,37 +440,14 @@ export default {
         this.discoverLoading = false;
       }
     },
-    openCreateDialog() {
-      this.isEditing = false;
-      this.rawScopeText = "";
-      this.newTargetInput = "";
-      this.form = {
-        ID: 0,
-        platform: "butian",
-        handle: "",
-        name: "",
-        url: "",
-        submissionUrl: "",
-        offersBounties: true,
-        targets: [],
-        providerList: [...DEFAULT_PROVIDERS],
-        preset: "bounty",
-        status: true,
-      };
-      this.programDialogVisible = true;
-    },
     openEditDialog(row) {
-      this.isEditing = true;
-      this.rawScopeText = "";
       this.newTargetInput = "";
       const providerList = (row.providers || "")
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      this.form = {
+      this.editForm = {
         ID: row.ID,
-        platform: row.platform,
-        handle: row.handle,
         name: row.name,
         url: row.url || "",
         submissionUrl: row.submissionUrl || "",
@@ -564,90 +457,47 @@ export default {
         preset: row.preset || "bounty",
         status: Boolean(row.status),
       };
-      this.programDialogVisible = true;
-    },
-    async handleExtractTargets() {
-      if (!this.rawScopeText.trim()) {
-        this.$message.warning("请先粘贴资产范围文本");
-        return;
-      }
-      this.extracting = true;
-      try {
-        const res = await extractBountyTargets({ text: this.rawScopeText });
-        if (res.code === 0) {
-          const extracted = res.data.targets || [];
-          if (!extracted.length) {
-            this.$message.warning("未从文本中提取到有效域名或关键词");
-            return;
-          }
-          const merged = Array.from(new Set([...this.form.targets, ...extracted]));
-          this.form.targets = merged;
-          this.$message.success(`已提取 ${extracted.length} 个资产（共 ${merged.length} 个）`);
-        }
-      } finally {
-        this.extracting = false;
-      }
+      this.editDialogVisible = true;
     },
     appendManualTarget() {
       const val = this.newTargetInput.trim();
       if (!val) return;
-      if (!this.form.targets.includes(val)) {
-        this.form.targets.push(val);
+      if (!this.editForm.targets.includes(val)) {
+        this.editForm.targets.push(val);
       }
       this.newTargetInput = "";
     },
-    async submitProgramForm() {
-      if (!this.form.name.trim()) {
-        this.$message.warning("请填写项目名称");
+    async submitEditForm() {
+      if (!this.editForm.targets.length) {
+        this.$message.warning("资产列表不能为空");
         return;
       }
-      if (!this.form.targets.length && !this.rawScopeText.trim()) {
-        this.$message.warning("请至少添加一个资产目标或粘贴文本提取");
-        return;
-      }
-      if (!this.form.providerList.length) {
+      if (!this.editForm.providerList.length) {
         this.$message.warning("请至少选择一个扫描源");
         return;
       }
-      this.submitting = true;
+      this.savingEdit = true;
       try {
-        let res;
-        if (this.isEditing) {
-          res = await updateBountyProgram({
-            ID: this.form.ID,
-            name: this.form.name,
-            url: this.form.url,
-            submissionUrl: this.form.submissionUrl,
-            offersBounties: this.form.offersBounties,
-            targets: this.form.targets,
-            providers: this.form.providerList.join(","),
-            preset: this.form.preset,
-            status: this.form.status,
-            syncNow: true,
-          });
-        } else {
-          res = await createBountyProgram({
-            platform: this.form.platform,
-            name: this.form.name,
-            url: this.form.url,
-            submissionUrl: this.form.submissionUrl,
-            offersBounties: this.form.offersBounties,
-            targets: this.form.targets,
-            rawScopeText: this.rawScopeText,
-            providers: this.form.providerList.join(","),
-            preset: this.form.preset,
-            status: true,
-            syncNow: true,
-          });
-        }
+        const res = await updateBountyProgram({
+          ID: this.editForm.ID,
+          name: this.editForm.name,
+          url: this.editForm.url,
+          submissionUrl: this.editForm.submissionUrl,
+          offersBounties: this.editForm.offersBounties,
+          targets: this.editForm.targets,
+          providers: this.editForm.providerList.join(","),
+          preset: this.editForm.preset,
+          status: this.editForm.status,
+          syncNow: true,
+        });
         if (res.code === 0) {
           const d = res.data || {};
           this.$message.success(`同步完成：新增 ${d.created || 0} 条规则，更新 ${d.updated || 0} 条，停用 ${d.disabled || 0} 条`);
-          this.programDialogVisible = false;
+          this.editDialogVisible = false;
           await this.loadPrograms(1);
         }
       } finally {
-        this.submitting = false;
+        this.savingEdit = false;
       }
     },
     openImportH1Dialog(row) {
@@ -667,7 +517,6 @@ export default {
       this.importingH1 = true;
       try {
         const res = await createBountyProgram({
-          platform: "hackerone",
           handle: this.selectedH1.handle,
           name: this.selectedH1.name,
           url: this.selectedH1.url,
@@ -699,7 +548,7 @@ export default {
       try {
         const res = await syncBountyProgram({
           ID: row.ID,
-          fetchRemote: row.platform === "hackerone",
+          fetchRemote: true,
         });
         if (res.code === 0) {
           const d = res.data || {};
@@ -722,8 +571,8 @@ export default {
     },
     handleDelete(row) {
       this.$confirm(
-        `确定删除众测项目「${row.name}」并同步清理它生成的扫描规则吗？`,
-        "删除众测项目",
+        `确定删除 HackerOne 项目「${row.name}」并同步清理它生成的扫描规则吗？`,
+        "删除 HackerOne 项目",
         {
           confirmButtonText: "删除项目及规则",
           cancelButtonText: "取消",
@@ -815,7 +664,6 @@ export default {
   margin-bottom: 12px;
 }
 
-.paste-box,
 .targets-editor {
   width: 100%;
   display: flex;
@@ -823,7 +671,6 @@ export default {
   gap: 8px;
 }
 
-.paste-actions,
 .manual-add-row {
   display: flex;
   align-items: center;

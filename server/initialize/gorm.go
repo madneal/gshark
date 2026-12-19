@@ -74,7 +74,7 @@ func ensureBountyMenuAndPermissions(db *gorm.DB) error {
 			Hidden:    false,
 			Component: "view/bounty/bounty.vue",
 			Sort:      0,
-			Meta:      model.Meta{Title: "众测项目", Icon: "trophy"},
+			Meta:      model.Meta{Title: "HackerOne", Icon: "trophy"},
 		}
 		if createErr := db.Create(&bountyMenu).Error; createErr != nil {
 			// Fallback without fixed ID if ID 32 is already taken by custom menu.
@@ -98,14 +98,13 @@ func ensureBountyMenuAndPermissions(db *gorm.DB) error {
 	}
 
 	bountyAPIs := []model.SysApi{
-		{Path: "/bounty/discover", Description: "发现众测平台项目", ApiGroup: "bounty", Method: "GET"},
-		{Path: "/bounty/extractTargets", Description: "提取众测文本资产", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/getProgramList", Description: "获取众测项目列表", ApiGroup: "bounty", Method: "GET"},
-		{Path: "/bounty/createProgram", Description: "导入或新建众测项目", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/updateProgram", Description: "更新众测项目", ApiGroup: "bounty", Method: "PUT"},
-		{Path: "/bounty/syncProgram", Description: "同步众测项目规则", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/switchProgramStatus", Description: "启停众测项目", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/deleteProgram", Description: "删除众测项目", ApiGroup: "bounty", Method: "DELETE"},
+		{Path: "/bounty/discover", Description: "发现 HackerOne 项目", ApiGroup: "bounty", Method: "GET"},
+		{Path: "/bounty/getProgramList", Description: "获取已监控 HackerOne 项目列表", ApiGroup: "bounty", Method: "GET"},
+		{Path: "/bounty/createProgram", Description: "导入 HackerOne 项目", ApiGroup: "bounty", Method: "POST"},
+		{Path: "/bounty/updateProgram", Description: "更新 HackerOne 项目", ApiGroup: "bounty", Method: "PUT"},
+		{Path: "/bounty/syncProgram", Description: "同步 HackerOne 项目规则", ApiGroup: "bounty", Method: "POST"},
+		{Path: "/bounty/switchProgramStatus", Description: "启停 HackerOne 项目", ApiGroup: "bounty", Method: "POST"},
+		{Path: "/bounty/deleteProgram", Description: "删除 HackerOne 项目", ApiGroup: "bounty", Method: "DELETE"},
 	}
 	for _, apiItem := range bountyAPIs {
 		var apiCount int64

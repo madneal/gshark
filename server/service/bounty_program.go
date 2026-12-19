@@ -2,14 +2,12 @@ package service
 
 import (
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +23,7 @@ import (
 const (
 	defaultBountyFeedURL = "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/hackerone_data.json"
 	hackerOneAPIBase     = "https://api.hackerone.com/v1/hackers"
+	hackerOnePlatform    = "hackerone"
 	bountyHTTPTimeout    = 30 * time.Second
 	bountyFeedCacheTTL   = 15 * time.Minute
 	bountyAPICacheTTL    = 5 * time.Minute
@@ -63,9 +62,7 @@ var (
 		"domain":            true,
 	}
 
-	urlExtractRe    = regexp.MustCompile(`https?://[^\s"'<>()\[\]{}，。；、]+`)
-	domainExtractRe = regexp.MustCompile(`(?i)(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,18}(?::\d{1,5})?`)
-	nonDomainTLDs   = map[string]bool{
+	nonDomainTLDs = map[string]bool{
 		"js": true, "ts": true, "jsx": true, "tsx": true, "css": true, "scss": true, "less": true,
 		"html": true, "htm": true, "xml": true, "json": true, "yaml": true, "yml": true, "toml": true,
 		"png": true, "jpg": true, "jpeg": true, "gif": true, "svg": true, "webp": true, "ico": true,
@@ -120,7 +117,7 @@ func DiscoverBountyPrograms(ctx context.Context, req request.BountyDiscoverReq) 
 		}
 		all, err = loadHackerOneAPIPrograms(ctx, req.Refresh)
 	default:
-		return nil, 0, h1Configured, fmt.Errorf("不支持的平台数据源: %s", source)
+		return nil, 0, h1Configured, fmt.Errorf("不支持的数据源: %s", source)
 	}
 	if err != nil {
 		return nil, 0, h1Configured, err
@@ -197,7 +194,7 @@ func markImportedPrograms(items []DiscoveredBountyProgram) {
 	}
 	var existing []model.BountyProgram
 	if err := global.GVA_DB.Select("id", "platform", "handle").
-		Where("platform = ? AND handle IN ?", "hackerone", handles).
+		Where("platform = ? AND handle IN ?", hackerOnePlatform, handles).
 		Find(&existing).Error; err != nil {
 		return
 	}
@@ -301,7 +298,7 @@ func loadHackerOnePublicFeed(ctx context.Context, refresh bool) ([]DiscoveredBou
 			name = handle
 		}
 		programs = append(programs, DiscoveredBountyProgram{
-			Platform:       "hackerone",
+			Platform:       hackerOnePlatform,
 			Handle:         handle,
 			Name:           name,
 			URL:            programURL,
@@ -400,7 +397,7 @@ func loadHackerOneAPIPrograms(ctx context.Context, refresh bool) ([]DiscoveredBo
 			}
 			programURL := "https://hackerone.com/" + handle
 			programs = append(programs, DiscoveredBountyProgram{
-				Platform:       "hackerone",
+				Platform:       hackerOnePlatform,
 				Handle:         handle,
 				Name:           name,
 				URL:            programURL,
@@ -510,91 +507,6 @@ func fetchHackerOneRemoteTargets(ctx context.Context, handle string) ([]string, 
 	return nil, fmt.Errorf("未在 HackerOne 公开项目库中找到 %s 的 Scope，可配置 HackerOne API Token 拉取私密项目", handle)
 }
 
-func ExtractScopeTargetsFromText(raw string) []string {
-	trimmed := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
-	if trimmed == "" {
-		return []string{}
-	}
-
-	candidates := make([]string, 0)
-	firstLine, _, _ := strings.Cut(trimmed, "\n")
-	lowerFirst := strings.ToLower(strings.TrimSpace(firstLine))
-	if strings.Contains(lowerFirst, ",") && (strings.Contains(lowerFirst, "identifier") || strings.Contains(lowerFirst, "asset_type")) {
-		if csvItems, err := parseBountyScopeCSV(trimmed); err == nil && len(csvItems) > 0 {
-			candidates = append(candidates, csvItems...)
-		}
-	}
-
-	if len(candidates) == 0 {
-		for _, u := range urlExtractRe.FindAllString(trimmed, -1) {
-			candidates = append(candidates, u)
-		}
-		for _, d := range domainExtractRe.FindAllString(trimmed, -1) {
-			candidates = append(candidates, d)
-		}
-		// Also accept clean single-token lines (e.g. brand keywords or org/repo) when the user pasted a plain list.
-		for _, line := range strings.Split(trimmed, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
-				continue
-			}
-			if !strings.ContainsAny(line, " \t，。；、,") && len(line) >= 3 && len(line) <= 80 {
-				candidates = append(candidates, line)
-			}
-		}
-	}
-
-	return normalizeTargetSlice(candidates)
-}
-
-func parseBountyScopeCSV(content string) ([]string, error) {
-	reader := csv.NewReader(strings.NewReader(content))
-	reader.FieldsPerRecord = -1
-	rows, err := reader.ReadAll()
-	if err != nil || len(rows) < 2 {
-		return nil, err
-	}
-	idCol, typeCol, eligibleCol := -1, -1, -1
-	for i, col := range rows[0] {
-		switch strings.ToLower(strings.TrimSpace(col)) {
-		case "identifier", "asset", "domain", "target":
-			if idCol < 0 {
-				idCol = i
-			}
-		case "asset_type", "type":
-			if typeCol < 0 {
-				typeCol = i
-			}
-		case "eligible_for_submission", "in_scope":
-			if eligibleCol < 0 {
-				eligibleCol = i
-			}
-		}
-	}
-	if idCol < 0 {
-		return nil, errors.New("missing identifier column")
-	}
-	items := make([]string, 0, len(rows)-1)
-	for _, row := range rows[1:] {
-		if idCol >= len(row) {
-			continue
-		}
-		if eligibleCol >= 0 && eligibleCol < len(row) {
-			val := strings.ToLower(strings.TrimSpace(row[eligibleCol]))
-			if val == "false" || val == "0" || val == "no" {
-				continue
-			}
-		}
-		if typeCol >= 0 && typeCol < len(row) && isExcludedAssetType(row[typeCol]) {
-			continue
-		}
-		if v := strings.TrimSpace(row[idCol]); v != "" {
-			items = append(items, v)
-		}
-	}
-	return items, nil
-}
-
 func isExcludedAssetType(assetType string) bool {
 	switch strings.ToUpper(strings.TrimSpace(assetType)) {
 	case "CIDR", "IP_ADDRESS", "HARDWARE", "APPLE_STORE_APP_ID", "GOOGLE_PLAY_APP_ID", "DOWNLOADABLE_EXECUTABLES", "WINDOWS_APP_STORE_APP_ID":
@@ -620,7 +532,7 @@ func normalizeTargetSlice(raw []string) []string {
 
 func normalizeScopeTarget(raw string) string {
 	s := strings.TrimSpace(raw)
-	s = strings.Trim(s, `"'`+"`()[]{}<>.,;:，。；、")
+	s = strings.Trim(s, `"'`+"`()[]{}<>.,;:")
 	if s == "" || strings.HasPrefix(s, "#") {
 		return ""
 	}
@@ -674,10 +586,7 @@ func normalizeScopeTarget(raw string) string {
 }
 
 func GetBountyProgramList(info request.BountyProgramSearch) (error, []model.BountyProgram, int64) {
-	db := global.GVA_DB.Model(&model.BountyProgram{})
-	if p := strings.TrimSpace(info.Platform); p != "" {
-		db = db.Where("platform = ?", p)
-	}
+	db := global.GVA_DB.Model(&model.BountyProgram{}).Where("platform = ?", hackerOnePlatform)
 	if q := strings.TrimSpace(info.Query); q != "" {
 		like := "%" + q + "%"
 		db = db.Where("name LIKE ? OR handle LIKE ? OR targets_json LIKE ?", like, like, like)
@@ -729,20 +638,13 @@ func populateBountyProgramStats(programs []model.BountyProgram) {
 }
 
 func CreateOrImportBountyProgram(ctx context.Context, req request.CreateBountyProgramReq) (*BountySyncResult, error) {
-	platform := strings.ToLower(strings.TrimSpace(req.Platform))
-	if platform == "" {
-		platform = "custom"
-	}
-	name := strings.TrimSpace(req.Name)
 	handle := strings.TrimSpace(req.Handle)
+	name := strings.TrimSpace(req.Name)
 	if handle == "" {
-		handle = slugifyHandle(name)
+		return nil, errors.New("HackerOne 项目 Handle 不能为空")
 	}
 	if name == "" {
 		name = handle
-	}
-	if handle == "" {
-		return nil, errors.New("项目名称或 Handle 不能为空")
 	}
 
 	providers, err := normalizeBountyProviders(req.Providers)
@@ -752,10 +654,7 @@ func CreateOrImportBountyProgram(ctx context.Context, req request.CreateBountyPr
 	preset := normalizeBountyPreset(req.Preset)
 
 	targets := normalizeTargetSlice(req.Targets)
-	if strings.TrimSpace(req.RawScopeText) != "" {
-		targets = normalizeTargetSlice(append(targets, ExtractScopeTargetsFromText(req.RawScopeText)...))
-	}
-	if platform == "hackerone" && (req.FetchRemote || len(targets) == 0) {
+	if req.FetchRemote || len(targets) == 0 {
 		remoteTargets, fetchErr := fetchHackerOneRemoteTargets(ctx, handle)
 		if fetchErr != nil && len(targets) == 0 {
 			return nil, fetchErr
@@ -765,18 +664,16 @@ func CreateOrImportBountyProgram(ctx context.Context, req request.CreateBountyPr
 		}
 	}
 	if len(targets) == 0 {
-		return nil, errors.New("未能提取到有效资产目标，请至少输入一个域名或关键词")
+		return nil, errors.New("未获取到该 HackerOne 项目的有效域名或代码 Scope")
 	}
 
 	programURL := strings.TrimSpace(req.URL)
+	if programURL == "" {
+		programURL = "https://hackerone.com/" + handle
+	}
 	submissionURL := strings.TrimSpace(req.SubmissionURL)
-	if platform == "hackerone" {
-		if programURL == "" {
-			programURL = "https://hackerone.com/" + handle
-		}
-		if submissionURL == "" {
-			submissionURL = strings.TrimRight(programURL, "/") + "/reports/new"
-		}
+	if submissionURL == "" {
+		submissionURL = strings.TrimRight(programURL, "/") + "/reports/new"
 	}
 
 	status := true
@@ -789,7 +686,7 @@ func CreateOrImportBountyProgram(ctx context.Context, req request.CreateBountyPr
 	}
 
 	var program model.BountyProgram
-	err = global.GVA_DB.Where("platform = ? AND handle = ?", platform, handle).First(&program).Error
+	err = global.GVA_DB.Where("platform = ? AND handle = ?", hackerOnePlatform, handle).First(&program).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -797,7 +694,7 @@ func CreateOrImportBountyProgram(ctx context.Context, req request.CreateBountyPr
 	targetsJSON := encodeTargetsJSON(targets)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		program = model.BountyProgram{
-			Platform:       platform,
+			Platform:       hackerOnePlatform,
 			Handle:         handle,
 			Name:           name,
 			URL:            programURL,
@@ -814,12 +711,8 @@ func CreateOrImportBountyProgram(ctx context.Context, req request.CreateBountyPr
 		}
 	} else {
 		program.Name = name
-		if programURL != "" {
-			program.URL = programURL
-		}
-		if submissionURL != "" {
-			program.SubmissionURL = submissionURL
-		}
+		program.URL = programURL
+		program.SubmissionURL = submissionURL
 		program.OffersBounties = req.OffersBounties
 		program.IsPrivate = req.IsPrivate
 		program.TargetsJSON = targetsJSON
@@ -859,8 +752,12 @@ func UpdateBountyProgram(req request.UpdateBountyProgramReq) (*BountySyncResult,
 	if strings.TrimSpace(req.Name) != "" {
 		program.Name = strings.TrimSpace(req.Name)
 	}
-	program.URL = strings.TrimSpace(req.URL)
-	program.SubmissionURL = strings.TrimSpace(req.SubmissionURL)
+	if strings.TrimSpace(req.URL) != "" {
+		program.URL = strings.TrimSpace(req.URL)
+	}
+	if strings.TrimSpace(req.SubmissionURL) != "" {
+		program.SubmissionURL = strings.TrimSpace(req.SubmissionURL)
+	}
 	program.OffersBounties = req.OffersBounties
 	program.TargetsJSON = encodeTargetsJSON(targets)
 	program.Providers = strings.Join(providers, ",")
@@ -887,7 +784,7 @@ func SyncBountyProgram(ctx context.Context, req request.SyncBountyProgramReq) (*
 		return nil, err
 	}
 	targets := decodeTargetsJSON(program.TargetsJSON)
-	if program.Platform == "hackerone" && req.FetchRemote {
+	if req.FetchRemote {
 		remoteTargets, err := fetchHackerOneRemoteTargets(ctx, program.Handle)
 		if err != nil {
 			return nil, err
@@ -1016,10 +913,7 @@ func syncProgramRulesInternal(program *model.BountyProgram) (*BountySyncResult, 
 func generateBountyRules(program *model.BountyProgram, targets, providers []string, preset string) []model.Rule {
 	seen := make(map[string]bool)
 	rules := make([]model.Rule, 0, len(targets)*len(providers))
-	prefix := program.Handle
-	if program.Platform != "" {
-		prefix = program.Platform + "-" + program.Handle
-	}
+	prefix := "h1-" + program.Handle
 
 	addRule := func(ruleType, target, suffix, content, pattern, desc string) {
 		content = strings.TrimSpace(content)
@@ -1051,23 +945,23 @@ func generateBountyRules(program *model.BountyProgram, targets, providers []stri
 		for _, provider := range providers {
 			if provider == "domain" {
 				if strings.Contains(target, ".") && !strings.Contains(target, "/") {
-					addRule("domain", target, "dns", target, "", "众测域名扫描: "+label)
+					addRule("domain", target, "dns", target, "", "HackerOne domain scan: "+label)
 				}
 				continue
 			}
 
 			switch preset {
 			case "minimal":
-				addRule(provider, target, "scope", target, "", "众测资产监控: "+label)
+				addRule(provider, target, "scope", target, "", "HackerOne scope: "+label)
 			case "cloud":
 				if provider == "github" || provider == "sourcegraph" {
 					query := quoted + " (AKIA OR LTAI OR AKID)"
 					if len(query) > bountyMaxRuleContentLen {
 						query = target
 					}
-					addRule(provider, target, "cloud", query, bountyCloudKeyPattern, "众测云密钥监控: "+label)
+					addRule(provider, target, "cloud", query, bountyCloudKeyPattern, "HackerOne cloud key rule: "+label)
 				} else {
-					addRule(provider, target, "cloud", target, bountyCloudKeyPattern, "众测云密钥监控: "+label)
+					addRule(provider, target, "cloud", target, bountyCloudKeyPattern, "HackerOne cloud key rule: "+label)
 				}
 			default: // bounty
 				switch provider {
@@ -1076,27 +970,27 @@ func generateBountyRules(program *model.BountyProgram, targets, providers []stri
 					if len(cloudQuery) > bountyMaxRuleContentLen {
 						cloudQuery = target
 					}
-					addRule(provider, target, "cloud", cloudQuery, bountyCloudKeyPattern, "众测云密钥监控: "+label)
+					addRule(provider, target, "cloud", cloudQuery, bountyCloudKeyPattern, "HackerOne cloud key rule: "+label)
 					secretQuery := quoted + " (password OR secret OR token OR apikey)"
 					if len(secretQuery) <= bountyMaxRuleContentLen {
-						addRule(provider, target, "secrets", secretQuery, bountySecretAssignRegex, "众测敏感凭据监控: "+label)
+						addRule(provider, target, "secrets", secretQuery, bountySecretAssignRegex, "HackerOne secret leak rule: "+label)
 					}
 					dbQuery := quoted + " (jdbc: OR mongodb:// OR postgres:// OR redis://)"
 					if len(dbQuery) <= bountyMaxRuleContentLen {
-						addRule(provider, target, "db", dbQuery, bountyDatabaseURIRegex, "众测数据库连接串监控: "+label)
+						addRule(provider, target, "db", dbQuery, bountyDatabaseURIRegex, "HackerOne DB URI leak rule: "+label)
 					}
 				case "sourcegraph":
 					sgQuery := quoted + " (AKIA OR LTAI OR AKID OR secret OR password OR token)"
 					if len(sgQuery) > bountyMaxRuleContentLen {
 						sgQuery = target
 					}
-					addRule(provider, target, "leaks", sgQuery, bountyGeneralLeakRegex, "众测 Sourcegraph 泄露监控: "+label)
+					addRule(provider, target, "leaks", sgQuery, bountyGeneralLeakRegex, "HackerOne Sourcegraph leak rule: "+label)
 				case "postman":
-					addRule(provider, target, "postman", target, bountyPostmanLeakRegex, "众测 Postman 泄露监控: "+label)
+					addRule(provider, target, "postman", target, bountyPostmanLeakRegex, "HackerOne Postman leak rule: "+label)
 				case "gitlab":
-					addRule(provider, target, "gitlab", target, bountyGeneralLeakRegex, "众测 GitLab 泄露监控: "+label)
+					addRule(provider, target, "gitlab", target, bountyGeneralLeakRegex, "HackerOne GitLab leak rule: "+label)
 				default:
-					addRule(provider, target, "leaks", target, bountyGeneralLeakRegex, "众测敏感信息监控: "+label)
+					addRule(provider, target, "leaks", target, bountyGeneralLeakRegex, "HackerOne leak rule: "+label)
 				}
 			}
 		}
@@ -1104,7 +998,7 @@ func generateBountyRules(program *model.BountyProgram, targets, providers []stri
 	return rules
 }
 
-// FindProgramIDByKeyword resolves the owning bounty program ID for a matched rule keyword.
+// FindProgramIDByKeyword resolves the owning HackerOne program ID for a matched rule keyword.
 func FindProgramIDByKeyword(keyword string) uint {
 	if global.GVA_DB == nil || strings.TrimSpace(keyword) == "" {
 		return 0
@@ -1118,7 +1012,7 @@ func FindProgramIDByKeyword(keyword string) uint {
 	return rule.ProgramID
 }
 
-// EnrichSearchResultsWithPrograms attaches bounty program name, platform, and submission URL
+// EnrichSearchResultsWithPrograms attaches program name, platform, and submission URL
 // to search results for display and direct reporting in the Web UI.
 func EnrichSearchResultsWithPrograms(results []model.SearchResult) {
 	if global.GVA_DB == nil || len(results) == 0 {
@@ -1271,23 +1165,4 @@ func decodeTargetsJSON(raw string) []string {
 		return []string{}
 	}
 	return targets
-}
-
-func slugifyHandle(name string) string {
-	lower := strings.ToLower(strings.TrimSpace(name))
-	if lower == "" {
-		return ""
-	}
-	var b strings.Builder
-	lastDash := false
-	for _, r := range lower {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r >= 0x4e00 && r <= 0x9fff {
-			b.WriteRune(r)
-			lastDash = false
-		} else if !lastDash && b.Len() > 0 {
-			b.WriteByte('-')
-			lastDash = true
-		}
-	}
-	return truncateBountyRunes(strings.Trim(b.String(), "-"), 100)
 }

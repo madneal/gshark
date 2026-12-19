@@ -71,10 +71,10 @@
 
       <section class="config-section">
         <div class="section-header">
-          <h2>众测平台集成（HackerOne API）</h2>
+          <h2>HackerOne 集成</h2>
         </div>
         <el-alert
-          title="选填。配置 HackerOne 个人 API Token 后，可在「众测项目」页面直接拉取你的私密邀请项目与最新结构化 Scope；不配置也可直接使用免 Token 公开项目库。"
+          title="选填。配置 HackerOne 个人 API Token 后，可在「HackerOne」页面直接拉取你的私密邀请项目与最新结构化 Scope；不配置也可直接使用免 Token 公开项目库。"
           type="info"
           :closable="false"
           show-icon

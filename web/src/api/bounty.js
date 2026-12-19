@@ -8,14 +8,6 @@ export const discoverBountyPrograms = (params) => {
   })
 }
 
-export const extractBountyTargets = (data) => {
-  return service({
-    url: '/bounty/extractTargets',
-    method: 'post',
-    data
-  })
-}
-
 export const getBountyProgramList = (params) => {
   return service({
     url: '/bounty/getProgramList',

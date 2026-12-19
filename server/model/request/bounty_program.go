@@ -9,17 +9,11 @@ type BountyDiscoverReq struct {
 }
 
 type BountyProgramSearch struct {
-	Platform string `json:"platform" form:"platform"`
-	Query    string `json:"query" form:"query"`
+	Query string `json:"query" form:"query"`
 	PageInfo
 }
 
-type ExtractTargetsReq struct {
-	Text string `json:"text"`
-}
-
 type CreateBountyProgramReq struct {
-	Platform       string   `json:"platform"`
 	Handle         string   `json:"handle"`
 	Name           string   `json:"name"`
 	URL            string   `json:"url"`
@@ -27,7 +21,6 @@ type CreateBountyProgramReq struct {
 	OffersBounties bool     `json:"offersBounties"`
 	IsPrivate      bool     `json:"isPrivate"`
 	Targets        []string `json:"targets"`
-	RawScopeText   string   `json:"rawScopeText"`
 	Providers      string   `json:"providers"`
 	Preset         string   `json:"preset"`
 	Status         *bool    `json:"status"`

@@ -104,7 +104,7 @@
       <el-table-column label="所属项目" width="160">
         <template #default="scope">
           <div v-if="scope.row.programName" class="program-badge-cell">
-            <el-tag size="small" :type="programTagType(scope.row.programPlatform)">
+            <el-tag size="small" type="primary">
               {{ scope.row.programName }}
             </el-tag>
             <a
@@ -248,14 +248,6 @@ export default {
       }
       return info;
     },
-    programTagType(platform) {
-      return {
-        hackerone: "primary",
-        butian: "danger",
-        vulbox: "warning",
-        src: "success",
-      }[platform] || "info";
-    },
     clearProgramFilter() {
       this.searchInfo.programId = null;
       this.activeProgramLabel = "";
@@ -277,57 +269,30 @@ export default {
     },
     openReportDraft(row) {
       const snippet = this.redactSnippetSecrets(this.extractSnippetText(row)).slice(0, 800);
-      const isEnglish = row.programPlatform === "hackerone";
       const targetName = row.programName || row.keyword || "Target";
-      if (isEnglish) {
-        this.reportDraftText = [
-          `## Summary`,
-          `Exposed sensitive credential / secret related to **${targetName}** was discovered in a public repository/resource.`,
-          ``,
-          `## Affected Resource`,
-          `- **Location**: ${row.url || `${row.repo}/${row.path}`}`,
-          `- **Repository / Workspace**: ${row.repo || "N/A"}`,
-          `- **File Path**: ${row.path || "N/A"}`,
-          `- **Matched Rule**: \`${row.keyword || "N/A"}\``,
-          ``,
-          `## Evidence (Redacted)`,
-          "```text",
-          snippet || "(attach redacted screenshot / snippet)",
-          "```",
-          ``,
-          `## Impact`,
-          `An attacker could use the exposed credential to gain unauthorized access to associated services, APIs, or cloud resources.`,
-          ``,
-          `## Remediation`,
-          `1. Immediately revoke and rotate the exposed credential.`,
-          `2. Audit access logs for any unauthorized usage.`,
-          `3. Remove the secret from public source history and enforce secret scanning in CI/CD.`,
-        ].join("\n");
-      } else {
-        this.reportDraftText = [
-          `## 漏洞标题`,
-          `【${targetName}】公开代码/接口仓库存在敏感凭据泄露`,
-          ``,
-          `## 泄露位置`,
-          `- **泄露链接**：${row.url || `${row.repo}/${row.path}`}`,
-          `- **仓库/空间**：${row.repo || "N/A"}`,
-          `- **文件路径**：${row.path || "N/A"}`,
-          `- **命中规则**：\`${row.keyword || "N/A"}\``,
-          ``,
-          `## 漏洞证明（已脱敏）`,
-          "```text",
-          snippet || "（请补充脱敏截图与只读验证回显）",
-          "```",
-          ``,
-          `## 危害说明`,
-          `攻击者可利用泄露的凭据未授权访问对应云资源、内部接口或敏感数据。`,
-          ``,
-          `## 修复建议`,
-          `1. 立即吊销并轮换已泄露的密钥/凭据；`,
-          `2. 排查审计日志确认是否存在异常调用；`,
-          `3. 清理公开仓库及提交历史中的敏感信息，并在 CI 中接入密钥防泄露检测。`,
-        ].join("\n");
-      }
+      this.reportDraftText = [
+        `## Summary`,
+        `Exposed sensitive credential / secret related to **${targetName}** was discovered in a public repository/resource.`,
+        ``,
+        `## Affected Resource`,
+        `- **Location**: ${row.url || `${row.repo}/${row.path}`}`,
+        `- **Repository / Workspace**: ${row.repo || "N/A"}`,
+        `- **File Path**: ${row.path || "N/A"}`,
+        `- **Matched Rule**: \`${row.keyword || "N/A"}\``,
+        ``,
+        `## Evidence (Redacted)`,
+        "```text",
+        snippet || "(attach redacted screenshot / snippet)",
+        "```",
+        ``,
+        `## Impact`,
+        `An attacker could use the exposed credential to gain unauthorized access to associated services, APIs, or cloud resources.`,
+        ``,
+        `## Remediation`,
+        `1. Immediately revoke and rotate the exposed credential.`,
+        `2. Audit access logs for any unauthorized usage.`,
+        `3. Remove the secret from public source history and enforce secret scanning in CI/CD.`,
+      ].join("\n");
       this.reportSubmissionUrl = row.submissionUrl || "";
       this.reportDialogVisible = true;
     },

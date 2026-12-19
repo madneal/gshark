@@ -99,7 +99,6 @@ var carbines = []gormadapter.CasbinRule{
 	{PType: "p", V0: "888", V1: "/scanLog/getScanLogList", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/scanLog/getScanLogOverview", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/bounty/discover", V2: "GET"},
-	{PType: "p", V0: "888", V1: "/bounty/extractTargets", V2: "POST"},
 	{PType: "p", V0: "888", V1: "/bounty/getProgramList", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/bounty/createProgram", V2: "POST"},
 	{PType: "p", V0: "888", V1: "/bounty/updateProgram", V2: "PUT"},

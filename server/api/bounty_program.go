@@ -39,18 +39,6 @@ func DiscoverBountyPrograms(c *gin.Context) {
 	}, "获取成功", c)
 }
 
-func ExtractBountyTargets(c *gin.Context) {
-	var req request.ExtractTargetsReq
-	if !bindJSON(c, &req) {
-		return
-	}
-	targets := service.ExtractScopeTargetsFromText(req.Text)
-	response.OkWithDetailed(gin.H{
-		"targets": targets,
-		"count":   len(targets),
-	}, "提取成功", c)
-}
-
 func GetBountyProgramList(c *gin.Context) {
 	var pageInfo request.BountyProgramSearch
 	if !bindQuery(c, &pageInfo) {
