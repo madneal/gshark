@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -29,8 +30,10 @@ const (
 )
 
 var (
-	getGitlabClient = GetClient
-	getGitlabRules  = service.GetValidRulesByType
+	getGitlabClient     = GetClient
+	getGitlabRules      = service.GetValidRulesByType
+	saveGitlabResults   = SaveResult
+	notifyGitlabResults = service.NotifyNewResults
 )
 
 func RunTask() model.ScanOutcome {
@@ -92,10 +95,25 @@ func isGlobalSearchUnsupported(resp *gitlab.Response) bool {
 // with Advanced Search enabled (self-hosted with Elasticsearch, or GitLab.com
 // Ultimate with it turned on) get full global coverage here.
 func RunGlobalSearchTask(client *gitlab.Client, rules []model.Rule) bool {
+	var notificationContent string
 	for i, rule := range rules {
+		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
+		if err != nil {
+			global.GVA_LOG.Error("compile gitlab match pattern error", zap.String("rule", rule.Content), zap.Error(err))
+			continue
+		}
+		var inserted int
+		var repos []string
+		var hasMore bool
 		resp, ok := SearchBlobsStream(client, rule.Content, func(blobs []*gitlab.Blob) error {
 			results := ConvertBlobsToResults(client, blobs, rule.Content)
-			SaveResult(results, &rule.Content)
+			stats := saveGitlabResults(results, &rule.Content, matchPattern)
+			if stats != nil {
+				inserted += stats.Inserted
+				var more bool
+				repos, more = service.AppendUniqueRepos(repos, stats.Repos)
+				hasMore = hasMore || more
+			}
 			return nil
 		})
 		if !ok {
@@ -104,7 +122,9 @@ func RunGlobalSearchTask(client *gitlab.Client, rules []model.Rule) bool {
 			}
 			continue
 		}
+		notificationContent += service.FormatInsertedSummary(rule.Content, inserted, repos, hasMore)
 	}
+	notifyGitlabResults("GitLab 敏感信息报告", notificationContent)
 	return true
 }
 
@@ -126,6 +146,17 @@ func NextProjectBatch(batchSize int) []model.Repo {
 	return *valid
 }
 
+type gitlabRuleSummary struct {
+	inserted int
+	repos    []string
+	hasMore  bool
+}
+
+type compiledGitlabRule struct {
+	rule    model.Rule
+	pattern *regexp.Regexp
+}
+
 // RunSearchTaskByProject runs every rule against every project in a bounded
 // worker pool, then marks each project searched so subsequent cycles pick up
 // where this one left off.
@@ -133,6 +164,22 @@ func RunSearchTaskByProject(projects []model.Repo, rules []model.Rule, client *g
 	if len(projects) == 0 || len(rules) == 0 {
 		return
 	}
+
+	compiled := make([]compiledGitlabRule, 0, len(rules))
+	for _, rule := range rules {
+		pattern, err := service.CompileMatchPattern(rule.MatchPattern)
+		if err != nil {
+			global.GVA_LOG.Error("compile gitlab match pattern error", zap.String("rule", rule.Content), zap.Error(err))
+			continue
+		}
+		compiled = append(compiled, compiledGitlabRule{rule: rule, pattern: pattern})
+	}
+	if len(compiled) == 0 {
+		return
+	}
+
+	var mu sync.Mutex
+	summaries := make([]gitlabRuleSummary, len(compiled))
 
 	sem := make(chan struct{}, maxConcurrentProjectSearches)
 	var wg sync.WaitGroup
@@ -142,16 +189,32 @@ func RunSearchTaskByProject(projects []model.Repo, rules []model.Rule, client *g
 		go func(project model.Repo) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			searchProjectForRules(project, rules, client)
+			searchProjectForRules(project, compiled, client, &mu, summaries)
 		}(project)
 	}
 	wg.Wait()
+
+	var notificationContent string
+	for i, item := range compiled {
+		s := summaries[i]
+		notificationContent += service.FormatInsertedSummary(item.rule.Content, s.inserted, s.repos, s.hasMore)
+	}
+	notifyGitlabResults("GitLab 敏感信息报告", notificationContent)
 }
 
-func searchProjectForRules(project model.Repo, rules []model.Rule, client *gitlab.Client) {
-	for _, rule := range rules {
+func searchProjectForRules(project model.Repo, rules []compiledGitlabRule, client *gitlab.Client, mu *sync.Mutex, summaries []gitlabRuleSummary) {
+	for i, item := range rules {
+		rule := item.rule
 		if err := SearchCodeStream(rule.Content, project, client, func(results []*model.SearchResult) error {
-			SaveResult(results, &rule.Content)
+			stats := saveGitlabResults(results, &rule.Content, item.pattern)
+			if stats != nil && stats.Inserted > 0 {
+				mu.Lock()
+				summaries[i].inserted += stats.Inserted
+				var more bool
+				summaries[i].repos, more = service.AppendUniqueRepos(summaries[i].repos, stats.Repos)
+				summaries[i].hasMore = summaries[i].hasMore || more
+				mu.Unlock()
+			}
 			return nil
 		}); err != nil {
 			global.GVA_LOG.Error("search project stream error", zap.Error(err), zap.String("project", project.Path))
@@ -163,12 +226,13 @@ func searchProjectForRules(project model.Repo, rules []model.Rule, client *gitla
 	}
 }
 
-func SaveResult(results []*model.SearchResult, keyword *string) {
+func SaveResult(results []*model.SearchResult, keyword *string, matchPatterns ...*regexp.Regexp) *service.SaveResultStats {
 	if len(results) == 0 {
-		return
+		return service.NewSaveResultStats()
 	}
-	stats := service.SaveSearchResultPointersWithStats(results, *keyword)
+	stats := service.SaveSearchResultPointersWithStats(results, *keyword, matchPatterns...)
 	global.GVA_LOG.Info(stats.Summary(*keyword, "GitLab"))
+	return stats
 }
 
 // SearchCode searches for keyword inside a single project, paginating through

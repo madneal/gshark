@@ -27,11 +27,17 @@ func searchIssues(client *Client, rules []model.Rule) error {
 			scanErrors = append(scanErrors, fmt.Errorf("build issue query for %q: %w", rule.Content, err))
 			continue
 		}
+		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
+		if err != nil {
+			global.GVA_LOG.Error("compile match pattern error", zap.Error(err))
+			scanErrors = append(scanErrors, fmt.Errorf("compile match pattern for %q: %w", rule.Content, err))
+			continue
+		}
 		var inserted int
 		var repos []string
 		var hasMoreRepos bool
 		err = client.SearchIssuesStream(query, func(page *github.IssuesSearchResult) error {
-			stats := service.SaveSearchResultsWithStats(ConvertIssuesToSearchResults([]*github.IssuesSearchResult{page}, rule.Content))
+			stats := saveGithubResults(ConvertIssuesToSearchResults([]*github.IssuesSearchResult{page}, rule.Content), matchPattern)
 			inserted += stats.Inserted
 			var more bool
 			repos, more = appendUniqueRepos(repos, stats.Repos)

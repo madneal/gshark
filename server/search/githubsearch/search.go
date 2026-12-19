@@ -10,14 +10,14 @@ import (
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/model"
 	"github.com/madneal/gshark/service"
-	"github.com/madneal/gshark/utils"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-	"regexp"
 	"strings"
 
 	"time"
 )
+
+var saveGithubResults = service.SaveSearchResultsWithStats
 
 func Search(rules []model.Rule) error {
 	if len(rules) == 0 {
@@ -44,10 +44,7 @@ func searchCode(client *Client, rules []model.Rule) error {
 			scanErrors = append(scanErrors, fmt.Errorf("build query for %q: %w", rule.Content, err))
 			continue
 		}
-		var matchPattern *regexp.Regexp
-		if rule.MatchPattern != "" {
-			matchPattern, err = regexp.Compile(rule.MatchPattern)
-		}
+		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
 		if err != nil {
 			global.GVA_LOG.Error("compile match pattern error", zap.Error(err))
 			scanErrors = append(scanErrors, fmt.Errorf("compile match pattern for %q: %w", rule.Content, err))
@@ -58,7 +55,7 @@ func searchCode(client *Client, rules []model.Rule) error {
 		var ruleHasMoreRepos bool
 		err = client.SearchCodeStream(query, func(page []*github.CodeSearchResult) error {
 			searchResults := ConvertToSearchResults(page, rule.Content)
-			stats := service.SaveSearchResultsWithStats(searchResults, matchPattern)
+			stats := saveGithubResults(searchResults, matchPattern)
 			ruleInserted += stats.Inserted
 			var more bool
 			ruleRepos, more = appendUniqueRepos(ruleRepos, stats.Repos)
@@ -91,60 +88,18 @@ func formatInsertedSummary(keyword string, stats *service.SaveResultStats) strin
 }
 
 func formatInsertedSummaryWithMore(keyword string, stats *service.SaveResultStats, hasMoreRepos bool) string {
-	if stats == nil || stats.Inserted == 0 {
+	if stats == nil {
 		return ""
 	}
-	repoInfo := ""
-	if len(stats.Repos) > 0 {
-		if len(stats.Repos) <= 3 {
-			repoInfo = fmt.Sprintf(" (repos: %s)", strings.Join(stats.Repos, ", "))
-		} else {
-			repoInfo = fmt.Sprintf(" (repos: %s +%d more)", strings.Join(stats.Repos[:3], ", "), len(stats.Repos)-3)
-		}
-		if hasMoreRepos && len(stats.Repos) <= 3 {
-			repoInfo += " +more"
-		}
-	}
-	return fmt.Sprintf("%s: %d条%s<br>", keyword, stats.Inserted, repoInfo)
+	return service.FormatInsertedSummary(keyword, stats.Inserted, stats.Repos, hasMoreRepos)
 }
 
 func notifyNewResults(title, content string) {
-	if content == "" {
-		return
-	}
-	if global.GVA_CONFIG.Email.Enable {
-		if err := utils.EmailSend(title, content); err != nil {
-			global.GVA_LOG.Error("send email error", zap.Any("err", err))
-		}
-	}
-	if global.GVA_CONFIG.Wechat.Enable {
-		if err := utils.BotSend(title + "\n" + content); err != nil {
-			global.GVA_LOG.Error("send wechat error", zap.Any("err", err))
-		}
-	}
+	service.NotifyNewResults(title, content)
 }
 
 func appendUniqueRepos(existing []string, repos []string) ([]string, bool) {
-	const previewLimit = 3
-	hasMore := false
-	for _, repo := range repos {
-		duplicate := false
-		for _, current := range existing {
-			if current == repo {
-				duplicate = true
-				break
-			}
-		}
-		if duplicate {
-			continue
-		}
-		if len(existing) < previewLimit {
-			existing = append(existing, repo)
-		} else {
-			hasMore = true
-		}
-	}
-	return existing, hasMore
+	return service.AppendUniqueRepos(existing, repos)
 }
 
 func ConvertToSearchResults(results []*github.CodeSearchResult, keyword string) []model.SearchResult {

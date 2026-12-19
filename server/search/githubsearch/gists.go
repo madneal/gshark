@@ -56,6 +56,12 @@ func searchGists(client *Client, rules []model.Rule) error {
 			scanErrors = append(scanErrors, fmt.Errorf("build gist query for %q: %w", rule.Content, err))
 			continue
 		}
+		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
+		if err != nil {
+			global.GVA_LOG.Error("compile match pattern error", zap.Error(err))
+			scanErrors = append(scanErrors, fmt.Errorf("compile match pattern for %q: %w", rule.Content, err))
+			continue
+		}
 		hits, err := client.SearchGistHits(query)
 		if err != nil {
 			global.GVA_LOG.Error("SearchGistHits error", zap.Error(err))
@@ -66,7 +72,7 @@ func searchGists(client *Client, rules []model.Rule) error {
 		var repos []string
 		var hasMoreRepos bool
 		err = client.LoadGistResultsStream(hits, rule.Content, extensionFilters, func(results []model.SearchResult) error {
-			stats := service.SaveSearchResultsWithStats(results)
+			stats := saveGithubResults(results, matchPattern)
 			inserted += stats.Inserted
 			var more bool
 			repos, more = appendUniqueRepos(repos, stats.Repos)
