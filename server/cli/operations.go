@@ -211,6 +211,7 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 			return emit(cmd, data)
 		}})
 	}
+	findGroup(root, "rules").AddCommand(importScopeCommand(prepare, output))
 	results.AddCommand(exportCommand(prepare))
 }
 
