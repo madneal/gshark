@@ -104,6 +104,11 @@ func UpdateSearchResultById(id, status int) (err error) {
 
 func GetSearchResult(id uint) (err error, searchResult model.SearchResult) {
 	searchResult, err = GetByID[model.SearchResult](id)
+	if err == nil {
+		items := []model.SearchResult{searchResult}
+		EnrichSearchResultsWithPrograms(items)
+		searchResult = items[0]
+	}
 	return
 }
 
@@ -125,7 +130,13 @@ func GetSearchResultInfoList(info request.SearchResultSearch) (err error, list i
 	if info.Status >= 0 {
 		db = db.Where("`status` = ?", info.Status)
 	}
+	if info.ProgramID > 0 {
+		db = db.Where("`program_id` = ?", info.ProgramID)
+	}
 	total, err = Paginate(db, info.Page, info.PageSize, &searchResults, "id desc")
+	if err == nil {
+		EnrichSearchResultsWithPrograms(searchResults)
+	}
 	return err, searchResults, total
 }
 
@@ -142,6 +153,7 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 	}
 	stats := NewSaveResultStats()
 	stats.Total = len(searchResults)
+	programCache := make(map[string]uint)
 
 	for _, result := range searchResults {
 		if matchPattern != nil && !matchPattern.MatchString(SearchResultContent(result)) {
@@ -180,6 +192,15 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 					zap.String("repo", result.Repo), zap.String("path", result.Path),
 					zap.String("reason", analysis.Reason))
 				continue
+			}
+		}
+		if result.ProgramID == 0 && result.Keyword != "" {
+			if cachedID, ok := programCache[result.Keyword]; ok {
+				result.ProgramID = cachedID
+			} else {
+				pid := FindProgramIDByKeyword(result.Keyword)
+				programCache[result.Keyword] = pid
+				result.ProgramID = pid
 			}
 		}
 		createErr := CreateSearchResult(result)

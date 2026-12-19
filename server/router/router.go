@@ -42,6 +42,7 @@ func Routers() *gin.Engine {
 		InitFilterRouter(PrivateGroup)
 		InitRepoRouter(PrivateGroup)
 		InitScanLogRouter(PrivateGroup)
+		InitBountyProgramRouter(PrivateGroup)
 	}
 	global.GVA_LOG.Info("router register success")
 	return Router

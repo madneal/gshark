@@ -42,6 +42,15 @@
       </el-form>
 
       <div class="action-row">
+        <el-tag
+          v-if="searchInfo.programId"
+          closable
+          type="primary"
+          effect="dark"
+          @close="clearProgramFilter"
+        >
+          项目筛选：{{ activeProgramLabel }}
+        </el-tag>
         <el-button
           type="success"
           :disabled="!hasSelection"
@@ -92,6 +101,23 @@
           ></pre>
         </template>
       </el-table-column>
+      <el-table-column label="所属项目" width="160">
+        <template #default="scope">
+          <div v-if="scope.row.programName" class="program-badge-cell">
+            <el-tag size="small" type="primary">
+              {{ scope.row.programName }}
+            </el-tag>
+            <a
+              v-if="scope.row.submissionUrl"
+              :href="scope.row.submissionUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="submit-link"
+            >去提交</a>
+          </div>
+          <span v-else class="muted-text">--</span>
+        </template>
+      </el-table-column>
       <el-table-column label="关键词" prop="keyword" width="100" show-overflow-tooltip />
       <el-table-column label="日期" width="100">
         <template #default="scope">{{ formatDate(scope.row.CreatedAt) }}</template>
@@ -103,7 +129,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="170">
+      <el-table-column label="操作" width="240">
         <template #default="scope">
           <el-button
             size="small"
@@ -121,9 +147,29 @@
           >
             忽略
           </el-button>
+          <el-button
+            size="small"
+            @click="openReportDraft(scope.row)"
+          >
+            报告草稿
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
+
+    <el-dialog v-model="reportDialogVisible" title="漏洞报告草稿（Markdown）" width="680px">
+      <el-input v-model="reportDraftText" type="textarea" :rows="16" />
+      <template #footer>
+        <el-button @click="reportDialogVisible = false">关闭</el-button>
+        <el-button
+          v-if="reportSubmissionUrl"
+          type="success"
+          plain
+          @click="openSubmissionUrl"
+        >打开平台提交页</el-button>
+        <el-button type="primary" @click="copyReportDraft">复制报告</el-button>
+      </template>
+    </el-dialog>
 
     <el-pagination
       :current-page="page"
@@ -161,7 +207,12 @@ export default {
       // it is not in statusOptions and would render as the literal "-1".
       searchInfo: {
         status: null,
+        programId: null,
       },
+      activeProgramLabel: "",
+      reportDialogVisible: false,
+      reportDraftText: "",
+      reportSubmissionUrl: "",
       statusOptions: [
         { label: "未处理", value: 0 },
         { label: "已确认", value: 1 },
@@ -192,7 +243,71 @@ export default {
       if (info.status === null || info.status === undefined || info.status === "") {
         info.status = -1;
       }
+      if (!info.programId) {
+        delete info.programId;
+      }
       return info;
+    },
+    clearProgramFilter() {
+      this.searchInfo.programId = null;
+      this.activeProgramLabel = "";
+      this.$router.replace({ query: {} });
+      this.page = 1;
+      this.getTableData();
+    },
+    extractSnippetText(row) {
+      if (Array.isArray(row.text_matches) && row.text_matches.length) {
+        return row.text_matches.map((m) => String(m?.fragment ?? "")).filter(Boolean).join("\n---\n");
+      }
+      return String(row.matches || "");
+    },
+    redactSnippetSecrets(text) {
+      return String(text || "").replace(
+        /((?:AKIA[0-9A-Z]{4}|LTAI[A-Za-z0-9]{4}|AKID[A-Za-z0-9]{4}|(?:gh[pousr]|sk_live|rk_live|sk-proj|xox[bp]|glpat|PMAK)[_-][A-Za-z0-9_-]{4}))([A-Za-z0-9/_+=.-]{6,})/g,
+        "$1******"
+      );
+    },
+    openReportDraft(row) {
+      const snippet = this.redactSnippetSecrets(this.extractSnippetText(row)).slice(0, 800);
+      const targetName = row.programName || row.keyword || "Target";
+      this.reportDraftText = [
+        `## Summary`,
+        `Exposed sensitive credential / secret related to **${targetName}** was discovered in a public repository/resource.`,
+        ``,
+        `## Affected Resource`,
+        `- **Location**: ${row.url || `${row.repo}/${row.path}`}`,
+        `- **Repository / Workspace**: ${row.repo || "N/A"}`,
+        `- **File Path**: ${row.path || "N/A"}`,
+        `- **Matched Rule**: \`${row.keyword || "N/A"}\``,
+        ``,
+        `## Evidence (Redacted)`,
+        "```text",
+        snippet || "(attach redacted screenshot / snippet)",
+        "```",
+        ``,
+        `## Impact`,
+        `An attacker could use the exposed credential to gain unauthorized access to associated services, APIs, or cloud resources.`,
+        ``,
+        `## Remediation`,
+        `1. Immediately revoke and rotate the exposed credential.`,
+        `2. Audit access logs for any unauthorized usage.`,
+        `3. Remove the secret from public source history and enforce secret scanning in CI/CD.`,
+      ].join("\n");
+      this.reportSubmissionUrl = row.submissionUrl || "";
+      this.reportDialogVisible = true;
+    },
+    async copyReportDraft() {
+      try {
+        await navigator.clipboard.writeText(this.reportDraftText);
+        this.$message.success("已复制 Markdown 报告草稿");
+      } catch (e) {
+        this.$message.warning("自动复制失败，请手动全选复制");
+      }
+    },
+    openSubmissionUrl() {
+      if (this.reportSubmissionUrl) {
+        window.open(this.reportSubmissionUrl, "_blank", "noopener,noreferrer");
+      }
     },
     async getTableData(page = this.page, pageSize = this.pageSize) {
       const table = await this.listApi({
@@ -346,6 +461,13 @@ export default {
     },
   },
   async created() {
+    if (this.$route?.query?.programId) {
+      const pid = Number(this.$route.query.programId);
+      if (Number.isFinite(pid) && pid > 0) {
+        this.searchInfo.programId = pid;
+        this.activeProgramLabel = String(this.$route.query.programName || `#${pid}`);
+      }
+    }
     await this.getTableData();
   },
 };
@@ -403,6 +525,27 @@ export default {
 
 .action-row :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.program-badge-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.submit-link {
+  font-size: 12px;
+  color: var(--el-color-success);
+  text-decoration: none;
+}
+
+.submit-link:hover {
+  text-decoration: underline;
+}
+
+.muted-text {
+  opacity: 0.5;
 }
 </style>
 
