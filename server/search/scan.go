@@ -3,6 +3,7 @@ package search
 import (
 	"fmt"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,7 @@ var (
 	finishScanLog           = service.FinishScanLog
 	markInterruptedScanLogs = service.MarkInterruptedScanLogs
 	scanSleep               = time.Sleep
+	scanTaskProviders       = scanTasks
 )
 
 type providerTask struct {
@@ -87,7 +89,7 @@ func scanTasks() []providerTask {
 }
 
 func runScanCycle() {
-	tasks := scanTasks()
+	tasks := scanTaskProviders()
 	providers := make([]string, 0, len(tasks))
 	for _, task := range tasks {
 		providers = append(providers, task.name)
@@ -98,9 +100,15 @@ func runScanCycle() {
 		global.GVA_LOG.Error("create scan cycle failed", zap.String("cycleId", cycleID), zap.Error(err))
 		logIDs = map[string]uint{}
 	}
+	var wg sync.WaitGroup
 	for _, task := range tasks {
-		runProvider(logIDs[task.name], task.name, task.run)
+		wg.Add(1)
+		go func(t providerTask, logID uint) {
+			defer wg.Done()
+			runProvider(logID, t.name, t.run)
+		}(task, logIDs[task.name])
 	}
+	wg.Wait()
 }
 
 func ScanTask() {

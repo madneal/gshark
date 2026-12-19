@@ -113,3 +113,65 @@ func stubScanLogPersistence(t *testing.T) {
 		finishScanLog = originalFinish
 	})
 }
+
+func TestRunScanCycleRunsProvidersConcurrently(t *testing.T) {
+	stubScanLogPersistence(t)
+	origCreate := createScanCycle
+	origTasks := scanTaskProviders
+	createScanCycle = func(cycleID string, providers []string) (map[string]uint, error) {
+		ids := make(map[string]uint, len(providers))
+		for i, p := range providers {
+			ids[p] = uint(i + 1)
+		}
+		return ids, nil
+	}
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	scanTaskProviders = func() []providerTask {
+		return []providerTask{
+			{
+				name: "provider_a",
+				run: func() model.ScanOutcome {
+					started <- "provider_a"
+					<-release
+					return model.ScanSuccess("ok")
+				},
+			},
+			{
+				name: "provider_b",
+				run: func() model.ScanOutcome {
+					started <- "provider_b"
+					<-release
+					return model.ScanSuccess("ok")
+				},
+			},
+		}
+	}
+	t.Cleanup(func() {
+		createScanCycle = origCreate
+		scanTaskProviders = origTasks
+	})
+
+	done := make(chan struct{})
+	go func() {
+		runScanCycle()
+		close(done)
+	}()
+
+	seen := map[string]bool{}
+	for len(seen) < 2 {
+		select {
+		case name := <-started:
+			seen[name] = true
+		case <-time.After(300 * time.Millisecond):
+			close(release)
+			t.Fatalf("providers did not run concurrently (only started: %v)", seen)
+		}
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("runScanCycle did not finish after providers were released")
+	}
+}

@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"net/smtp"
 	"strings"
+	"time"
 
 	"github.com/madneal/gshark/global"
 )
+
+var botHTTPClient = &http.Client{Timeout: 15 * time.Second}
 
 func EmailSend(subject string, body string) error {
 	to := splitRecipients(global.GVA_CONFIG.Email.To)
@@ -58,15 +61,16 @@ func BotSend(content string) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	c := &http.Client{}
-	res, err := c.Do(req)
+	res, err := botHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
 
-	body, _ := io.ReadAll(res.Body)
-	fmt.Println(string(body))
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("bot webhook returned status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+	}
 	return nil
 }
 

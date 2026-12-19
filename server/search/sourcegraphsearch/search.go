@@ -26,8 +26,10 @@ const (
 )
 
 var (
-	sourcegraphHTTPClient = &http.Client{Timeout: defaultRequestTimeout}
-	getSourcegraphRules   = service.GetValidRulesByType
+	sourcegraphHTTPClient    = &http.Client{Timeout: defaultRequestTimeout}
+	getSourcegraphRules      = service.GetValidRulesByType
+	saveSourcegraphResults   = SaveResults
+	notifySourcegraphResults = service.NotifyNewResults
 )
 
 // streamMatch is the content/path match shape emitted by Sourcegraph's SSE
@@ -88,24 +90,27 @@ func RunTask() model.ScanOutcome {
 	}
 
 	var scanErrors []error
+	var notificationContent string
 	partial := false
 	for _, rule := range rules {
 		global.GVA_LOG.Info("Search all indexed repositories in Sourcegraph", zap.String("rule", rule.Content))
-		var matchPattern *regexp.Regexp
-		if rule.MatchPattern != "" {
-			matchPattern, err = regexp.Compile(rule.MatchPattern)
-			if err != nil {
-				scanErrors = append(scanErrors, fmt.Errorf("compile match pattern for %q: %w", rule.Content, err))
-				continue
-			}
+		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
+		if err != nil {
+			scanErrors = append(scanErrors, fmt.Errorf("compile match pattern for %q: %w", rule.Content, err))
+			continue
 		}
 		var inserted int
+		var repos []string
+		var hasMore bool
 		warnings, searchErr := SearchForSourcegraphStream(rule, sourcegraphHTTPClient, func(results []*model.SearchResult) error {
 			if len(results) == 0 {
 				return nil
 			}
-			stats := SaveResults(results, &rule.Content, matchPattern)
+			stats := saveSourcegraphResults(results, &rule.Content, matchPattern)
 			inserted += stats.Inserted
+			var more bool
+			repos, more = service.AppendUniqueRepos(repos, stats.Repos)
+			hasMore = hasMore || more
 			return nil
 		})
 		if searchErr != nil {
@@ -119,7 +124,9 @@ func RunTask() model.ScanOutcome {
 			}
 		}
 		global.GVA_LOG.Info("Sourcegraph results persisted", zap.String("rule", rule.Content), zap.Int("processed", inserted))
+		notificationContent += service.FormatInsertedSummary(rule.Content, inserted, repos, hasMore)
 	}
+	notifySourcegraphResults("Sourcegraph 敏感信息报告", notificationContent)
 	if err := errors.Join(scanErrors...); err != nil {
 		return model.ScanFailed("Sourcegraph scan completed with errors: " + err.Error())
 	}
