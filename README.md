@@ -94,6 +94,17 @@ cd gshark
 ./scripts/quick-release.sh --file ./gshark_linux_amd64.zip
 ```
 
+## AI-Assisted Deployment & Upgrade
+
+If you use an AI coding agent (such as Claude Code, Codex, Antigravity, or other Agent Skills-compatible tools), this repository ships a built-in deployment skill at [`skills/gshark-deploy/SKILL.md`](skills/gshark-deploy/SKILL.md) that guides fresh deployments and safe upgrades (Docker Compose or release packages, incremental `sql.md` checks, proxy/Nginx safeguards, and post-start verification).
+
+```bash
+# Install the skill via skills.sh CLI
+npx skills add madneal/gshark --skill gshark-deploy
+```
+
+Or point your agent directly to `skills/gshark-deploy/SKILL.md` in a cloned repository and ask it to deploy or upgrade GShark.
+
 ## Manual Deployment
 
 ### Requirements
