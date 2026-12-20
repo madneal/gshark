@@ -18,10 +18,13 @@ type SearchResult struct {
 	Url             string         `json:"url" form:"url" gorm:"column:url;comment:;type:varchar(500);size:500;"`
 	Status          int            `json:"status" form:"status" gorm:"column:status;comment:;type:int;size:3;index:idx_search_result_repo_status,priority:2"`
 	TextMatchesJson datatypes.JSON `json:"text_matches,omitempty" gorm:"type:json;"`
-	ProgramID       uint           `json:"programId,omitempty" gorm:"column:program_id;index;"`
-	ProgramName     string         `json:"programName,omitempty" gorm:"-"`
-	ProgramPlatform string         `json:"programPlatform,omitempty" gorm:"-"`
-	SubmissionURL   string         `json:"submissionUrl,omitempty" gorm:"-"`
+	ProgramID        uint           `json:"programId,omitempty" gorm:"column:program_id;index;"`
+	ValidationStatus string         `json:"validationStatus,omitempty" gorm:"column:validation_status;type:varchar(32);size:32;index;"`
+	ValidationDetail string         `json:"validationDetail,omitempty" gorm:"column:validation_detail;type:varchar(300);size:300;"`
+	ProgramName      string         `json:"programName,omitempty" gorm:"-"`
+	ProgramPlatform  string         `json:"programPlatform,omitempty" gorm:"-"`
+	SubmissionURL    string         `json:"submissionUrl,omitempty" gorm:"-"`
+	RawContent       string         `json:"-" gorm:"-"`
 }
 
 type TextMatchesJson struct {

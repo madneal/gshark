@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -28,6 +29,8 @@ var (
 	markInterruptedScanLogs = service.MarkInterruptedScanLogs
 	scanSleep               = time.Sleep
 	scanTaskProviders       = scanTasks
+	syncDueBountyPrograms   = service.SyncDueBountyPrograms
+	bountyAutoSyncInterval  = service.DefaultBountySyncEvery
 )
 
 type providerTask struct {
@@ -89,6 +92,7 @@ func scanTasks() []providerTask {
 }
 
 func runScanCycle() {
+	syncDueBountyPrograms(context.Background(), bountyAutoSyncInterval)
 	tasks := scanTaskProviders()
 	providers := make([]string, 0, len(tasks))
 	for _, task := range tasks {

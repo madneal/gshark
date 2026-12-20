@@ -95,6 +95,7 @@ func searchRepositories(client *Client, rules []model.Rule) error {
 	}
 
 	var notificationContent string
+	var findings []service.InsertedFinding
 	var scanErrors []error
 	cache := &readmeScanCache{entries: make(map[string]readmeSnapshot)}
 	for _, rule := range rules {
@@ -134,6 +135,7 @@ func searchRepositories(client *Client, rules []model.Rule) error {
 
 			stats := service.SaveSearchResultsWithStats(results)
 			inserted += stats.Inserted
+			findings = append(findings, stats.Items...)
 			var more bool
 			repos, more = appendUniqueRepos(repos, stats.Repos)
 			hasMoreRepos = hasMoreRepos || more
@@ -155,7 +157,11 @@ func searchRepositories(client *Client, rules []model.Rule) error {
 		notificationContent += formatInsertedSummaryWithMore(rule.Content, stats, hasMoreRepos)
 	}
 
-	notifyNewResults("GitHub README 敏感信息报告", notificationContent)
+	if len(findings) > 0 {
+		notifyNewResults("GitHub README 敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifyNewResults("GitHub README 敏感信息报告", notificationContent)
+	}
 	return errors.Join(scanErrors...)
 }
 

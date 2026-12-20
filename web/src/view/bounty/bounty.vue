@@ -1,9 +1,14 @@
 <template>
   <div class="bounty-page">
     <el-tabs v-model="activeTab" class="bounty-tabs" @tab-change="handleTabChange">
-      <el-tab-pane label="已监控 HackerOne 项目" name="monitored">
+      <el-tab-pane label="已监控项目" name="monitored">
         <div class="search-term bounty-toolbar">
           <el-form :inline="true" :model="programQuery" class="toolbar-form">
+            <el-form-item label="平台">
+              <el-select v-model="programQuery.platform" clearable placeholder="全部平台" style="width: 145px" @change="loadPrograms(1)">
+                <el-option v-for="item in platformOptions" :key="item.value" :label="item.label" :value="item.value" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="关键词">
               <el-input
                 v-model="programQuery.query"
@@ -18,11 +23,19 @@
             </el-form-item>
           </el-form>
           <div class="toolbar-actions">
-            <el-button type="primary" @click="activeTab = 'discover'">发现并导入 HackerOne 项目</el-button>
+            <span class="sub-text">启用中的项目会每 6 小时自动同步远端最新 Scope</span>
+            <el-button type="primary" @click="activeTab = 'discover'">发现并导入项目</el-button>
           </div>
         </div>
 
-        <el-table v-loading="programsLoading" :data="programs" border stripe style="width: 100%" empty-text="还没有监控中的 HackerOne 项目，点击右上角「发现并导入 HackerOne 项目」即可添加">
+        <el-table v-loading="programsLoading" :data="programs" border stripe style="width: 100%" empty-text="还没有监控中的项目，点击右上角「发现并导入项目」从 HackerOne / Bugcrowd / Intigriti / YesWeHack 添加">
+          <el-table-column label="平台" width="115">
+            <template #default="{ row }">
+              <el-tag :type="platformTagType(row.platform)" size="small" effect="dark">
+                {{ platformLabel(row.platform) }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column label="项目" min-width="220">
             <template #default="{ row }">
               <div class="program-name-cell">
@@ -39,7 +52,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="资产范围" min-width="260">
+          <el-table-column label="资产范围" min-width="250">
             <template #default="{ row }">
               <div class="target-tags">
                 <el-tag
@@ -54,23 +67,23 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="扫描规则" width="130">
+          <el-table-column label="扫描规则" width="125">
             <template #default="{ row }">
               <span>{{ row.activeRules || 0 }} / {{ row.ruleCount || 0 }}</span>
               <div class="sub-text">{{ presetLabel(row.preset) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="扫描源" min-width="150">
+          <el-table-column label="扫描源" min-width="145">
             <template #default="{ row }">
               <span class="sub-text">{{ row.providers }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="最近同步" width="160">
+          <el-table-column label="最近同步" width="155">
             <template #default="{ row }">
               {{ row.lastSyncedAt ? formatDate(row.lastSyncedAt) : "--" }}
             </template>
           </el-table-column>
-          <el-table-column label="启用" width="80">
+          <el-table-column label="启用" width="75">
             <template #default="{ row }">
               <el-switch :model-value="row.status" @change="(val) => handleSwitchStatus(row, val)" />
             </template>
@@ -108,13 +121,16 @@
         />
       </el-tab-pane>
 
-      <el-tab-pane label="发现 HackerOne 项目" name="discover">
+      <el-tab-pane label="发现赏金项目" name="discover">
         <div class="search-term bounty-toolbar">
           <el-form :inline="true" :model="discoverQuery" class="toolbar-form">
             <el-form-item label="数据源">
               <el-radio-group v-model="discoverQuery.source" @change="loadDiscover(1, false)">
-                <el-radio-button value="hackerone_public">公开项目库（免 Token）</el-radio-button>
-                <el-radio-button value="hackerone_api">我的 HackerOne API（含私密）</el-radio-button>
+                <el-radio-button value="hackerone_public">HackerOne 公开库</el-radio-button>
+                <el-radio-button value="hackerone_api">HackerOne API（含私密）</el-radio-button>
+                <el-radio-button value="bugcrowd_public">Bugcrowd</el-radio-button>
+                <el-radio-button value="intigriti_public">Intigriti</el-radio-button>
+                <el-radio-button value="yeswehack_public">YesWeHack</el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item label="搜索">
@@ -122,7 +138,7 @@
                 v-model="discoverQuery.query"
                 clearable
                 placeholder="项目名 / Handle / 域名"
-                style="width: 220px"
+                style="width: 210px"
                 @keyup.enter="loadDiscover(1, false)"
               />
             </el-form-item>
@@ -150,14 +166,17 @@
           class="discover-alert"
         />
 
-        <el-table v-loading="discoverLoading" :data="discoveredList" border stripe style="width: 100%" empty-text="没有匹配到 HackerOne 项目">
-          <el-table-column label="项目" min-width="220">
+        <el-table v-loading="discoverLoading" :data="discoveredList" border stripe style="width: 100%" empty-text="没有匹配到赏金项目">
+          <el-table-column label="项目" min-width="230">
             <template #default="{ row }">
               <div class="program-name-cell">
                 <a :href="row.url" target="_blank" rel="noopener noreferrer" class="program-link">
                   {{ row.name }}
                 </a>
                 <div class="program-meta">
+                  <el-tag :type="platformTagType(row.platform)" size="small" effect="dark">
+                    {{ platformLabel(row.platform) }}
+                  </el-tag>
                   <span class="handle-text">{{ row.handle }}</span>
                   <el-tag v-if="row.offersBounties" type="success" size="small">有赏金</el-tag>
                   <el-tag v-else type="info" size="small">VDP</el-tag>
@@ -175,7 +194,7 @@
               <span v-else class="sub-text">点击「导入并监控」自动通过 H1 API 拉取全部 Scope</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="100">
             <template #default="{ row }">
               <el-tag v-if="row.imported" type="success" size="small" effect="dark">已监控</el-tag>
               <el-tag v-else type="info" size="small">未导入</el-tag>
@@ -186,7 +205,7 @@
               <el-button
                 size="small"
                 :type="row.imported ? 'default' : 'primary'"
-                @click="openImportH1Dialog(row)"
+                @click="openImportDialog(row)"
               >{{ row.imported ? "更新并同步" : "导入并监控" }}</el-button>
               <el-button size="small" link type="primary" @click="openExternal(row.submissionUrl || row.url)">
                 提交页
@@ -207,8 +226,8 @@
       </el-tab-pane>
     </el-tabs>
 
-    <!-- Edit Monitored HackerOne Program Dialog -->
-    <el-dialog v-model="editDialogVisible" title="编辑 HackerOne 项目配置" width="640px">
+    <!-- Edit Monitored Program Dialog -->
+    <el-dialog v-model="editDialogVisible" title="编辑项目监控配置" width="640px">
       <el-form :model="editForm" label-width="100px">
         <el-form-item label="项目名称">
           <el-input v-model="editForm.name" />
@@ -246,7 +265,7 @@
         </el-form-item>
         <el-form-item label="规则模板">
           <el-radio-group v-model="editForm.preset">
-            <el-radio value="bounty">实战高危（云密钥 + 敏感凭据 + 数据库 + 正则降噪）</el-radio>
+            <el-radio value="bounty">实战高危（云密钥 + 敏感凭据 + 正则降噪）</el-radio>
             <el-radio value="cloud">仅云密钥（AKIA / LTAI / AKID）</el-radio>
             <el-radio value="minimal">原样单条</el-radio>
           </el-radio-group>
@@ -258,22 +277,28 @@
       </template>
     </el-dialog>
 
-    <!-- Import HackerOne Program Dialog -->
-    <el-dialog v-model="h1ImportDialogVisible" title="导入 HackerOne 项目并生成规则" width="560px">
-      <div v-if="selectedH1" class="h1-import-summary">
-        <p><strong>{{ selectedH1.name }}</strong> <span class="handle-text">({{ selectedH1.handle }})</span></p>
+    <!-- Import Program Dialog -->
+    <el-dialog v-model="importDialogVisible" title="导入项目并生成监控规则" width="560px">
+      <div v-if="selectedProgram" class="h1-import-summary">
+        <p>
+          <el-tag :type="platformTagType(selectedProgram.platform)" size="small" effect="dark" style="margin-right: 6px">
+            {{ platformLabel(selectedProgram.platform) }}
+          </el-tag>
+          <strong>{{ selectedProgram.name }}</strong>
+          <span class="handle-text"> ({{ selectedProgram.handle }})</span>
+        </p>
         <p class="sub-text">
-          {{ selectedH1.targets && selectedH1.targets.length ? `已识别 ${selectedH1.targets.length} 个有效资产` : "导入时将自动通过 HackerOne API 拉取最新结构化 Scope" }}
+          {{ selectedProgram.targets && selectedProgram.targets.length ? `已识别 ${selectedProgram.targets.length} 个有效资产` : "导入时将自动通过 HackerOne API 拉取最新结构化 Scope" }}
         </p>
       </div>
-      <el-form :model="h1ImportForm" label-width="90px">
+      <el-form :model="importForm" label-width="90px">
         <el-form-item label="扫描源">
-          <el-checkbox-group v-model="h1ImportForm.providerList">
+          <el-checkbox-group v-model="importForm.providerList">
             <el-checkbox v-for="p in providerOptions" :key="p.value" :value="p.value">{{ p.label }}</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="规则模板">
-          <el-radio-group v-model="h1ImportForm.preset">
+          <el-radio-group v-model="importForm.preset">
             <el-radio value="bounty">实战高危</el-radio>
             <el-radio value="cloud">仅云密钥</el-radio>
             <el-radio value="minimal">原样单条</el-radio>
@@ -281,8 +306,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="h1ImportDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="importingH1" @click="confirmImportH1">确认导入并同步规则</el-button>
+        <el-button @click="importDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="importing" @click="confirmImport">确认导入并同步规则</el-button>
       </template>
     </el-dialog>
   </div>
@@ -307,6 +332,12 @@ export default {
   data() {
     return {
       activeTab: "monitored",
+      platformOptions: [
+        { label: "HackerOne", value: "hackerone" },
+        { label: "Bugcrowd", value: "bugcrowd" },
+        { label: "Intigriti", value: "intigriti" },
+        { label: "YesWeHack", value: "yeswehack" },
+      ],
       providerOptions: [
         { label: "GitHub 代码", value: "github" },
         { label: "Postman", value: "postman" },
@@ -318,7 +349,7 @@ export default {
       ],
       programsLoading: false,
       programs: [],
-      programQuery: { query: "" },
+      programQuery: { platform: "", query: "" },
       programPage: 1,
       programPageSize: 20,
       programTotal: 0,
@@ -353,10 +384,10 @@ export default {
         status: true,
       },
 
-      h1ImportDialogVisible: false,
-      importingH1: false,
-      selectedH1: null,
-      h1ImportForm: {
+      importDialogVisible: false,
+      importing: false,
+      selectedProgram: null,
+      importForm: {
         providerList: [...DEFAULT_PROVIDERS],
         preset: "bounty",
       },
@@ -367,6 +398,22 @@ export default {
   },
   methods: {
     formatDate,
+    platformLabel(p) {
+      return {
+        hackerone: "HackerOne",
+        bugcrowd: "Bugcrowd",
+        intigriti: "Intigriti",
+        yeswehack: "YesWeHack",
+      }[p] || p;
+    },
+    platformTagType(p) {
+      return {
+        hackerone: "primary",
+        bugcrowd: "warning",
+        intigriti: "success",
+        yeswehack: "danger",
+      }[p] || "info";
+    },
     presetLabel(preset) {
       return {
         bounty: "实战高危",
@@ -397,6 +444,7 @@ export default {
         const res = await getBountyProgramList({
           page,
           pageSize: this.programPageSize,
+          platform: this.programQuery.platform,
           query: this.programQuery.query,
         });
         if (res.code === 0) {
@@ -432,10 +480,10 @@ export default {
           if (res.data && typeof res.data.h1Configured === "boolean") {
             this.h1Configured = res.data.h1Configured;
           }
-          this.discoverError = res.msg || "拉取 HackerOne 项目失败";
+          this.discoverError = res.msg || "拉取赏金项目失败";
         }
       } catch (e) {
-        this.discoverError = "拉取 HackerOne 项目请求失败，请检查服务端网络";
+        this.discoverError = "拉取赏金项目请求失败，请检查服务端网络";
       } finally {
         this.discoverLoading = false;
       }
@@ -500,47 +548,48 @@ export default {
         this.savingEdit = false;
       }
     },
-    openImportH1Dialog(row) {
-      this.selectedH1 = row;
-      this.h1ImportForm = {
+    openImportDialog(row) {
+      this.selectedProgram = row;
+      this.importForm = {
         providerList: [...DEFAULT_PROVIDERS],
         preset: "bounty",
       };
-      this.h1ImportDialogVisible = true;
+      this.importDialogVisible = true;
     },
-    async confirmImportH1() {
-      if (!this.selectedH1) return;
-      if (!this.h1ImportForm.providerList.length) {
+    async confirmImport() {
+      if (!this.selectedProgram) return;
+      if (!this.importForm.providerList.length) {
         this.$message.warning("请至少选择一个扫描源");
         return;
       }
-      this.importingH1 = true;
+      this.importing = true;
       try {
         const res = await createBountyProgram({
-          handle: this.selectedH1.handle,
-          name: this.selectedH1.name,
-          url: this.selectedH1.url,
-          submissionUrl: this.selectedH1.submissionUrl,
-          offersBounties: this.selectedH1.offersBounties,
-          isPrivate: this.selectedH1.isPrivate,
-          targets: this.selectedH1.targets || [],
-          providers: this.h1ImportForm.providerList.join(","),
-          preset: this.h1ImportForm.preset,
+          platform: this.selectedProgram.platform,
+          handle: this.selectedProgram.handle,
+          name: this.selectedProgram.name,
+          url: this.selectedProgram.url,
+          submissionUrl: this.selectedProgram.submissionUrl,
+          offersBounties: this.selectedProgram.offersBounties,
+          isPrivate: this.selectedProgram.isPrivate,
+          targets: this.selectedProgram.targets || [],
+          providers: this.importForm.providerList.join(","),
+          preset: this.importForm.preset,
           status: true,
           syncNow: true,
-          fetchRemote: this.discoverQuery.source === "hackerone_api" || !(this.selectedH1.targets && this.selectedH1.targets.length),
+          fetchRemote: this.discoverQuery.source === "hackerone_api" || !(this.selectedProgram.targets && this.selectedProgram.targets.length),
         });
         if (res.code === 0) {
           const d = res.data || {};
           this.$message.success(
-            `已导入 ${this.selectedH1.name}（${d.totalTargets || 0} 个资产，新增 ${d.created || 0} 条规则）`
+            `已导入 ${this.selectedProgram.name}（${d.totalTargets || 0} 个资产，新增 ${d.created || 0} 条规则）`
           );
-          this.h1ImportDialogVisible = false;
-          this.selectedH1.imported = true;
+          this.importDialogVisible = false;
+          this.selectedProgram.imported = true;
           await this.loadPrograms(1);
         }
       } finally {
-        this.importingH1 = false;
+        this.importing = false;
       }
     },
     async handleSync(row) {
@@ -571,8 +620,8 @@ export default {
     },
     handleDelete(row) {
       this.$confirm(
-        `确定删除 HackerOne 项目「${row.name}」并同步清理它生成的扫描规则吗？`,
-        "删除 HackerOne 项目",
+        `确定删除项目「${row.name}」并同步清理它生成的扫描规则吗？`,
+        "删除项目",
         {
           confirmButtonText: "删除项目及规则",
           cancelButtonText: "取消",
@@ -614,7 +663,7 @@ export default {
 .toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .program-name-cell {

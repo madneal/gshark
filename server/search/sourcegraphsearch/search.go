@@ -91,6 +91,7 @@ func RunTask() model.ScanOutcome {
 
 	var scanErrors []error
 	var notificationContent string
+	var findings []service.InsertedFinding
 	partial := false
 	for _, rule := range rules {
 		global.GVA_LOG.Info("Search all indexed repositories in Sourcegraph", zap.String("rule", rule.Content))
@@ -108,6 +109,7 @@ func RunTask() model.ScanOutcome {
 			}
 			stats := saveSourcegraphResults(results, &rule.Content, matchPattern)
 			inserted += stats.Inserted
+			findings = append(findings, stats.Items...)
 			var more bool
 			repos, more = service.AppendUniqueRepos(repos, stats.Repos)
 			hasMore = hasMore || more
@@ -126,7 +128,11 @@ func RunTask() model.ScanOutcome {
 		global.GVA_LOG.Info("Sourcegraph results persisted", zap.String("rule", rule.Content), zap.Int("processed", inserted))
 		notificationContent += service.FormatInsertedSummary(rule.Content, inserted, repos, hasMore)
 	}
-	notifySourcegraphResults("Sourcegraph 敏感信息报告", notificationContent)
+	if len(findings) > 0 {
+		notifySourcegraphResults("Sourcegraph 敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifySourcegraphResults("Sourcegraph 敏感信息报告", notificationContent)
+	}
 	if err := errors.Join(scanErrors...); err != nil {
 		return model.ScanFailed("Sourcegraph scan completed with errors: " + err.Error())
 	}

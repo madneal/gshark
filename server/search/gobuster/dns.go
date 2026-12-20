@@ -23,21 +23,20 @@ func preRun(ctx context.Context, domain string) error {
 	guid := uuid.New()
 	_, err := dnsLookup(ctx, fmt.Sprintf("%s.%s", guid, domain))
 	if err == nil {
-		err = errors.New("There may be a wildcard resolve for domain: " + domain)
-		fmt.Println(err)
+		return errors.New("wildcard DNS detected for domain: " + domain)
 	}
 	return nil
 }
 
-func getWordlist(wordlistFile string) (*bufio.Scanner, error) {
+func getWordlist(wordlistFile string) (*os.File, *bufio.Scanner, error) {
 	if wordlistFile == "" {
-		return nil, errors.New("has not provide wordlistFile")
+		return nil, nil, errors.New("has not provide wordlistFile")
 	}
 	wordlist, err := os.Open(wordlistFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return bufio.NewScanner(wordlist), nil
+	return wordlist, bufio.NewScanner(wordlist), nil
 }
 
 func dnsLookup(ctx context.Context, domain string) ([]string, error) {
@@ -59,11 +58,12 @@ func RunDNS(ctx context.Context, domain string) {
 		go worker(ctx, domain, wordChan, &workerGroup)
 	}
 
-	scanner, err := getWordlist(global.GVA_CONFIG.Search.SubdomainWordList)
+	wordlistFile, scanner, err := getWordlist(global.GVA_CONFIG.Search.SubdomainWordList)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
+	defer wordlistFile.Close()
 Scan:
 	for scanner.Scan() {
 		select {

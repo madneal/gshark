@@ -9,11 +9,13 @@ type BountyDiscoverReq struct {
 }
 
 type BountyProgramSearch struct {
-	Query string `json:"query" form:"query"`
+	Platform string `json:"platform" form:"platform"`
+	Query    string `json:"query" form:"query"`
 	PageInfo
 }
 
 type CreateBountyProgramReq struct {
+	Platform       string   `json:"platform"`
 	Handle         string   `json:"handle"`
 	Name           string   `json:"name"`
 	URL            string   `json:"url"`

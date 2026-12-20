@@ -33,6 +33,9 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="searchInfo.verifiedOnly" @change="onSubmit">仅看已验活</el-checkbox>
+        </el-form-item>
         <el-form-item class="filter-actions">
           <div class="filter-actions__btns">
             <el-button type="primary" @click="onSubmit">查询</el-button>
@@ -101,21 +104,29 @@
           ></pre>
         </template>
       </el-table-column>
-      <el-table-column label="所属项目" width="160">
+      <el-table-column label="所属项目" width="170">
         <template #default="scope">
-          <div v-if="scope.row.programName" class="program-badge-cell">
-            <el-tag size="small" type="primary">
-              {{ scope.row.programName }}
-            </el-tag>
-            <a
-              v-if="scope.row.submissionUrl"
-              :href="scope.row.submissionUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="submit-link"
-            >去提交</a>
+          <div class="program-badge-cell">
+            <template v-if="scope.row.programName">
+              <el-tag size="small" :type="programTagType(scope.row.programPlatform)">
+                {{ scope.row.programName }}
+              </el-tag>
+              <a
+                v-if="scope.row.submissionUrl"
+                :href="scope.row.submissionUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="submit-link"
+              >去提交</a>
+            </template>
+            <template v-if="scope.row.validationStatus === 'valid'">
+              <el-tag size="small" type="success" effect="dark">已验活</el-tag>
+              <span v-if="scope.row.validationDetail" class="verified-detail" :title="scope.row.validationDetail">
+                {{ scope.row.validationDetail }}
+              </span>
+            </template>
+            <span v-if="!scope.row.programName && scope.row.validationStatus !== 'valid'" class="muted-text">--</span>
           </div>
-          <span v-else class="muted-text">--</span>
         </template>
       </el-table-column>
       <el-table-column label="关键词" prop="keyword" width="100" show-overflow-tooltip />
@@ -129,7 +140,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="240">
+      <el-table-column label="操作" width="315">
         <template #default="scope">
           <el-button
             size="small"
@@ -146,6 +157,14 @@
             @click="updateSearchResult(scope.row, 2)"
           >
             忽略
+          </el-button>
+          <el-button
+            size="small"
+            type="warning"
+            plain
+            @click="confirmIgnoreRepo(scope.row)"
+          >
+            忽略整仓
           </el-button>
           <el-button
             size="small"
@@ -185,10 +204,9 @@
 
 <script>
 import {
-  findSearchResult,
   getSearchResultList,
-  updateSearchResult,
   updateSearchResultStatusByIds,
+  ignoreRepo,
   exportSearchResult,
 } from "@/api/searchResult";
 import { formatDate } from "@/utils/date";
@@ -208,6 +226,7 @@ export default {
       searchInfo: {
         status: null,
         programId: null,
+        verifiedOnly: false,
       },
       activeProgramLabel: "",
       reportDialogVisible: false,
@@ -246,7 +265,18 @@ export default {
       if (!info.programId) {
         delete info.programId;
       }
+      if (!info.verifiedOnly) {
+        delete info.verifiedOnly;
+      }
       return info;
+    },
+    programTagType(platform) {
+      return {
+        hackerone: "primary",
+        bugcrowd: "warning",
+        intigriti: "success",
+        yeswehack: "danger",
+      }[platform] || "primary";
     },
     clearProgramFilter() {
       this.searchInfo.programId = null;
@@ -270,6 +300,10 @@ export default {
     openReportDraft(row) {
       const snippet = this.redactSnippetSecrets(this.extractSnippetText(row)).slice(0, 800);
       const targetName = row.programName || row.keyword || "Target";
+      const verifiedLine =
+        row.validationStatus === "valid"
+          ? `- **Active Read-Only Verification**: Verified live (${row.validationDetail || "valid"})`
+          : "";
       this.reportDraftText = [
         `## Summary`,
         `Exposed sensitive credential / secret related to **${targetName}** was discovered in a public repository/resource.`,
@@ -279,6 +313,7 @@ export default {
         `- **Repository / Workspace**: ${row.repo || "N/A"}`,
         `- **File Path**: ${row.path || "N/A"}`,
         `- **Matched Rule**: \`${row.keyword || "N/A"}\``,
+        ...(verifiedLine ? [verifiedLine] : []),
         ``,
         `## Evidence (Redacted)`,
         "```text",
@@ -441,23 +476,37 @@ export default {
       }
     },
     async updateSearchResult(row, status) {
-      const res = await findSearchResult({ ID: row.ID });
-      this.type = "update";
-      if (res.code === 0) {
-        res.data.searchResult.status = status;
-        this.formData = res.data.searchResult;
-        const updateRes = await updateSearchResult({
-          repo: this.formData.repo,
-          status: status,
+      const updateRes = await updateSearchResultStatusByIds({
+        ids: [row.ID],
+        status,
+      });
+      if (updateRes.code === 0) {
+        this.$message({
+          type: "success",
+          message: status === 1 ? "已确认" : "已忽略",
         });
-        if (updateRes.code === 0) {
-          this.$message({
-            type: "success",
-            message: status === 1 ? "已确认" : "已忽略",
-          });
-          await this.getTableData();
-        }
+        await this.getTableData();
       }
+    },
+    confirmIgnoreRepo(row) {
+      if (!row.repo) return;
+      this.$confirm(
+        `确定忽略整个仓库「${row.repo}」吗？该仓库的历史和后续扫描结果都将被自动跳过。`,
+        "忽略整仓",
+        {
+          confirmButtonText: "忽略整仓",
+          cancelButtonText: "取消",
+          type: "warning",
+        }
+      )
+        .then(async () => {
+          const res = await ignoreRepo({ repo: row.repo });
+          if (res.code === 0) {
+            this.$message.success(`已忽略整仓：${row.repo}`);
+            await this.getTableData();
+          }
+        })
+        .catch(() => {});
     },
   },
   async created() {
@@ -546,6 +595,15 @@ export default {
 
 .muted-text {
   opacity: 0.5;
+}
+
+.verified-detail {
+  font-size: 11px;
+  opacity: 0.78;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
 

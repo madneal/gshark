@@ -19,6 +19,7 @@ func searchIssues(client *Client, rules []model.Rule) error {
 		return nil
 	}
 	var content string
+	var findings []service.InsertedFinding
 	var scanErrors []error
 	for _, rule := range rules {
 		query, err := BuildIssueQuery(rule.Content)
@@ -39,6 +40,7 @@ func searchIssues(client *Client, rules []model.Rule) error {
 		err = client.SearchIssuesStream(query, func(page *github.IssuesSearchResult) error {
 			stats := saveGithubResults(ConvertIssuesToSearchResults([]*github.IssuesSearchResult{page}, rule.Content), matchPattern)
 			inserted += stats.Inserted
+			findings = append(findings, stats.Items...)
 			var more bool
 			repos, more = appendUniqueRepos(repos, stats.Repos)
 			hasMoreRepos = hasMoreRepos || more
@@ -55,7 +57,11 @@ func searchIssues(client *Client, rules []model.Rule) error {
 		global.GVA_LOG.Info(fmt.Sprintf("[GitHub Issue] keyword=%q: inserted=%d", rule.Content, inserted))
 		content += formatInsertedSummaryWithMore(rule.Content, stats, hasMoreRepos)
 	}
-	notifyNewResults("GitHub Issue/PR 敏感信息报告", content)
+	if len(findings) > 0 {
+		notifyNewResults("GitHub Issue/PR 敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifyNewResults("GitHub Issue/PR 敏感信息报告", content)
+	}
 	return errors.Join(scanErrors...)
 }
 

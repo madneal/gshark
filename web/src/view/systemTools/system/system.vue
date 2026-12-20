@@ -71,10 +71,10 @@
 
       <section class="config-section">
         <div class="section-header">
-          <h2>HackerOne 集成</h2>
+          <h2>Bug Bounty 平台集成</h2>
         </div>
         <el-alert
-          title="选填。配置 HackerOne 个人 API Token 后，可在「HackerOne」页面直接拉取你的私密邀请项目与最新结构化 Scope；不配置也可直接使用免 Token 公开项目库。"
+          title="选填。配置 HackerOne 个人 API Token 后，可在「Bug Bounty」页面直接拉取私密邀请项目与实时结构化 Scope；不配置也可直接使用 HackerOne / Bugcrowd / Intigriti / YesWeHack 免 Token 公开项目库。"
           type="info"
           :closable="false"
           show-icon
@@ -150,6 +150,11 @@
           <el-form-item class="inline-control" label="是否启用">
             <el-switch
               v-model="config.wechat.enable"
+            ></el-switch>
+          </el-form-item>
+          <el-form-item class="inline-control" label="仅推送已验活高危告警（企微 & 邮件）">
+            <el-switch
+              v-model="config.system.notifyVerifiedOnly"
             ></el-switch>
           </el-form-item>
           <el-form-item label="企业微信">

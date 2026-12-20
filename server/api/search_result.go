@@ -58,6 +58,14 @@ func UpdateSearchResult(c *gin.Context) {
 	respondMutation(c, service.UpdateSearchResult(updateReq), "更新失败!", "更新失败", "更新成功")
 }
 
+func IgnoreRepo(c *gin.Context) {
+	var req request.IgnoreRepoReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	respondMutation(c, service.IgnoreRepo(req), "忽略整仓失败!", "忽略整仓失败", "已忽略整个仓库")
+}
+
 func FindSearchResult(c *gin.Context) {
 	var searchResult model.SearchResult
 	if !bindQuery(c, &searchResult) {

@@ -44,6 +44,7 @@ func MysqlTables(db *gorm.DB) error {
 		model.Task{},
 		model.ScanLog{},
 		model.BountyProgram{},
+		model.IgnoredRepo{},
 	)
 	if err != nil {
 		global.GVA_LOG.Error("register table failed", zap.Any("err", err))
@@ -74,7 +75,7 @@ func ensureBountyMenuAndPermissions(db *gorm.DB) error {
 			Hidden:    false,
 			Component: "view/bounty/bounty.vue",
 			Sort:      0,
-			Meta:      model.Meta{Title: "HackerOne", Icon: "trophy"},
+			Meta:      model.Meta{Title: "Bug Bounty", Icon: "trophy"},
 		}
 		if createErr := db.Create(&bountyMenu).Error; createErr != nil {
 			// Fallback without fixed ID if ID 32 is already taken by custom menu.
@@ -105,6 +106,7 @@ func ensureBountyMenuAndPermissions(db *gorm.DB) error {
 		{Path: "/bounty/syncProgram", Description: "同步 HackerOne 项目规则", ApiGroup: "bounty", Method: "POST"},
 		{Path: "/bounty/switchProgramStatus", Description: "启停 HackerOne 项目", ApiGroup: "bounty", Method: "POST"},
 		{Path: "/bounty/deleteProgram", Description: "删除 HackerOne 项目", ApiGroup: "bounty", Method: "DELETE"},
+		{Path: "/searchResult/ignoreRepo", Description: "忽略整个仓库", ApiGroup: "searchResult", Method: "POST"},
 	}
 	for _, apiItem := range bountyAPIs {
 		var apiCount int64
