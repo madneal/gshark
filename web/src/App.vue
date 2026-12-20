@@ -1,16 +1,24 @@
 <template>
   <div id="app">
-    <router-view></router-view>
+    <el-config-provider :locale="zhCn">
+      <router-view></router-view>
+    </el-config-provider>
   </div>
 </template>
 
 <script>
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { checkDB } from "@/api/initdb"
 export default {
   name: 'app',
+  data() {
+    return {
+      zhCn
+    }
+  },
   async created(){
     await checkDB()
-  }  
+  }
 }
 </script>
 
