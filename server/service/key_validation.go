@@ -37,7 +37,15 @@ const (
 var (
 	keyValidationClient = &http.Client{Timeout: keyValidationTimeout}
 	keyValidationNow    = func() time.Time { return time.Now().UTC() }
+	awsARNExtractRe     = regexp.MustCompile(`arn:aws[a-z-]*:iam::[0-9]{12}:[^\s<"']+`)
 )
+
+// KeyValidationResult carries the validation status and non-secret verified identity summary.
+type KeyValidationResult struct {
+	Status   string
+	Provider string
+	Detail   string
+}
 
 type keyDetector struct {
 	provider string
@@ -91,22 +99,27 @@ var pairedKeyDetectors = []pairedKeyDetector{
 }
 
 // ValidateSearchResultKeys detects supported keys in a result and validates
-// them with the owning provider using strictly read-only endpoints. Results
-// without a known key keep the existing ingest behavior. If keys are detected,
-// at least one must validate before the result can be stored.
+// them with the owning provider using strictly read-only endpoints.
 func ValidateSearchResultKeys(result model.SearchResult) (string, error) {
+	outcome, err := ValidateSearchResultKeysDetailed(result)
+	return outcome.Status, err
+}
+
+// ValidateSearchResultKeysDetailed validates detected keys and returns both status
+// and a non-secret verified identity summary (e.g. AWS ARN, Slack team, GitHub user).
+func ValidateSearchResultKeysDetailed(result model.SearchResult) (KeyValidationResult, error) {
 	keys := detectKeys(SearchResultContent(result))
 	if len(keys) == 0 {
-		return ValidationSkipped, nil
+		return KeyValidationResult{Status: ValidationSkipped}, nil
 	}
 
 	var deferredErr error
 	for _, key := range keys {
-		status, err := validateKey(context.Background(), key)
-		if status == ValidationValid {
-			return ValidationValid, nil
+		outcome, err := validateKey(context.Background(), key)
+		if outcome.Status == ValidationValid {
+			return outcome, nil
 		}
-		if status == ValidationDeferred || err != nil {
+		if outcome.Status == ValidationDeferred || err != nil {
 			if err == nil {
 				err = errors.New("validation deferred")
 			}
@@ -114,9 +127,9 @@ func ValidateSearchResultKeys(result model.SearchResult) (string, error) {
 		}
 	}
 	if deferredErr != nil {
-		return ValidationDeferred, deferredErr
+		return KeyValidationResult{Status: ValidationDeferred}, deferredErr
 	}
-	return ValidationInvalid, nil
+	return KeyValidationResult{Status: ValidationInvalid}, nil
 }
 
 type positionedToken struct {
@@ -198,7 +211,7 @@ func nearestSecret(id positionedToken, secrets []positionedToken) string {
 	return bestVal
 }
 
-func validateKey(ctx context.Context, key detectedKey) (string, error) {
+func validateKey(ctx context.Context, key detectedKey) (KeyValidationResult, error) {
 	switch key.provider {
 	case "aws":
 		return validateAWSKey(ctx, key.value, key.secret)
@@ -210,16 +223,16 @@ func validateKey(ctx context.Context, key detectedKey) (string, error) {
 
 	req, err := buildTokenValidationRequest(ctx, key.provider, key.value)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: key.provider}, err
 	}
 	resp, err := keyValidationClient.Do(req)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: key.provider}, err
 	}
 	defer resp.Body.Close()
 	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if readErr != nil {
-		return ValidationDeferred, readErr
+		return KeyValidationResult{Status: ValidationDeferred, Provider: key.provider}, readErr
 	}
 	return interpretTokenValidationResponse(key.provider, key.value, resp.StatusCode, responseBody)
 }
@@ -257,60 +270,65 @@ func buildTokenValidationRequest(ctx context.Context, provider, key string) (*ht
 	return req, nil
 }
 
-func interpretTokenValidationResponse(provider, key string, statusCode int, responseBody []byte) (string, error) {
+func interpretTokenValidationResponse(provider, key string, statusCode int, responseBody []byte) (KeyValidationResult, error) {
 	switch provider {
 	case "slack":
 		if statusCode >= 200 && statusCode < 300 {
 			var payload struct {
 				OK    bool   `json:"ok"`
 				Error string `json:"error"`
+				Team  string `json:"team"`
+				User  string `json:"user"`
 			}
 			if err := json.Unmarshal(responseBody, &payload); err != nil {
-				return ValidationDeferred, fmt.Errorf("invalid Slack auth.test response: %w", err)
+				return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("invalid Slack auth.test response: %w", err)
 			}
 			if payload.OK {
-				return ValidationValid, nil
+				detail := formatProviderIdentity("slack", payload.Team, payload.User)
+				return KeyValidationResult{Status: ValidationValid, Provider: provider, Detail: detail}, nil
 			}
 			switch payload.Error {
 			case "invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive", "invalid_arg_name":
-				return ValidationInvalid, nil
+				return KeyValidationResult{Status: ValidationInvalid, Provider: provider}, nil
 			default:
-				return ValidationDeferred, fmt.Errorf("Slack auth.test returned error %q", payload.Error)
+				return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("Slack auth.test returned error %q", payload.Error)
 			}
 		}
 		if statusCode == http.StatusUnauthorized {
-			return ValidationInvalid, nil
+			return KeyValidationResult{Status: ValidationInvalid, Provider: provider}, nil
 		}
-		return ValidationDeferred, fmt.Errorf("validation API returned HTTP %d", statusCode)
+		return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("validation API returned HTTP %d", statusCode)
 
 	case "stripe":
 		switch {
 		case statusCode >= 200 && statusCode < 300:
-			return ValidationValid, nil
+			var acct struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(responseBody, &acct)
+			return KeyValidationResult{Status: ValidationValid, Provider: provider, Detail: formatProviderIdentity("stripe", acct.ID, "live_key")}, nil
 		case statusCode == http.StatusUnauthorized:
-			return ValidationInvalid, nil
+			return KeyValidationResult{Status: ValidationInvalid, Provider: provider}, nil
 		case statusCode == http.StatusForbidden && strings.HasPrefix(key, "rk_live_"):
-			// Restricted Stripe live keys authenticate successfully and receive 403
-			// when they lack read permission on /v1/account.
-			return ValidationValid, nil
+			return KeyValidationResult{Status: ValidationValid, Provider: provider, Detail: "stripe:restricted_live_key"}, nil
 		default:
-			return ValidationDeferred, fmt.Errorf("validation API returned HTTP %d", statusCode)
+			return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("validation API returned HTTP %d", statusCode)
 		}
 
 	case "openai":
 		switch {
 		case statusCode >= 200 && statusCode < 300:
-			return ValidationValid, nil
+			return KeyValidationResult{Status: ValidationValid, Provider: provider, Detail: "openai:live_key"}, nil
 		case statusCode == http.StatusUnauthorized:
-			return ValidationInvalid, nil
+			return KeyValidationResult{Status: ValidationInvalid, Provider: provider}, nil
 		case statusCode == http.StatusForbidden:
 			bodyLower := strings.ToLower(string(responseBody))
 			if strings.Contains(bodyLower, "insufficient permissions") || strings.Contains(bodyLower, "missing scope") {
-				return ValidationValid, nil
+				return KeyValidationResult{Status: ValidationValid, Provider: provider, Detail: "openai:restricted_live_key"}, nil
 			}
-			return ValidationDeferred, fmt.Errorf("validation API returned HTTP %d", statusCode)
+			return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("validation API returned HTTP %d", statusCode)
 		default:
-			return ValidationDeferred, fmt.Errorf("validation API returned HTTP %d", statusCode)
+			return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("validation API returned HTTP %d", statusCode)
 		}
 
 	default:
@@ -326,16 +344,75 @@ func interpretTokenValidationResponse(provider, key string, statusCode int, resp
 					Errors []json.RawMessage `json:"errors"`
 				}
 				if json.Unmarshal(responseBody, &payload) != nil || len(payload.Errors) > 0 || payload.Data.CurrentUser == nil {
-					return ValidationInvalid, nil
+					return KeyValidationResult{Status: ValidationInvalid, Provider: provider}, nil
 				}
+				return KeyValidationResult{
+					Status:   ValidationValid,
+					Provider: provider,
+					Detail:   formatProviderIdentity("sourcegraph", payload.Data.CurrentUser.Username, ""),
+				}, nil
 			}
-			return ValidationValid, nil
+			return KeyValidationResult{
+				Status:   ValidationValid,
+				Provider: provider,
+				Detail:   extractGenericIdentity(provider, responseBody),
+			}, nil
 		case statusCode == http.StatusUnauthorized:
-			return ValidationInvalid, nil
+			return KeyValidationResult{Status: ValidationInvalid, Provider: provider}, nil
 		default:
-			return ValidationDeferred, fmt.Errorf("validation API returned HTTP %d", statusCode)
+			return KeyValidationResult{Status: ValidationDeferred, Provider: provider}, fmt.Errorf("validation API returned HTTP %d", statusCode)
 		}
 	}
+}
+
+func extractGenericIdentity(provider string, body []byte) string {
+	switch provider {
+	case "github":
+		var u struct {
+			Login string `json:"login"`
+		}
+		if json.Unmarshal(body, &u) == nil && u.Login != "" {
+			return "github:" + u.Login
+		}
+		return "github:live_token"
+	case "gitlab":
+		var u struct {
+			Username string `json:"username"`
+		}
+		if json.Unmarshal(body, &u) == nil && u.Username != "" {
+			return "gitlab:" + u.Username
+		}
+		return "gitlab:live_token"
+	case "postman":
+		var p struct {
+			User struct {
+				Username string `json:"username"`
+			} `json:"user"`
+		}
+		if json.Unmarshal(body, &p) == nil && p.User.Username != "" {
+			return "postman:" + p.User.Username
+		}
+		return "postman:live_key"
+	case "anthropic":
+		return "anthropic:live_key"
+	default:
+		return provider + ":valid"
+	}
+}
+
+func formatProviderIdentity(provider, primary, secondary string) string {
+	primary = strings.TrimSpace(primary)
+	secondary = strings.TrimSpace(secondary)
+	if primary != "" && secondary != "" && secondary != "live_key" {
+		return fmt.Sprintf("%s:%s/%s", provider, primary, secondary)
+	}
+	if primary != "" {
+		return fmt.Sprintf("%s:%s", provider, primary)
+	}
+	if secondary != "" {
+		return fmt.Sprintf("%s:%s", provider, secondary)
+	}
+	return provider + ":valid"
 }
 
 func validationEndpoint(provider, key string) (string, [][2]string, error) {
@@ -378,7 +455,7 @@ func validationEndpoint(provider, key string) (string, [][2]string, error) {
 	}
 }
 
-func validateAWSKey(ctx context.Context, accessKeyID, secretAccessKey string) (string, error) {
+func validateAWSKey(ctx context.Context, accessKeyID, secretAccessKey string) (KeyValidationResult, error) {
 	const (
 		host        = "sts.amazonaws.com"
 		region      = "us-east-1"
@@ -404,7 +481,7 @@ func validateAWSKey(ctx context.Context, accessKeyID, secretAccessKey string) (s
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/", strings.NewReader(payload))
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aws"}, err
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("X-Amz-Date", amzDate)
@@ -415,31 +492,35 @@ func validateAWSKey(ctx context.Context, accessKeyID, secretAccessKey string) (s
 
 	resp, err := keyValidationClient.Do(req)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aws"}, err
 	}
 	defer resp.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if readErr != nil {
-		return ValidationDeferred, readErr
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aws"}, readErr
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return ValidationValid, nil
+		detail := "aws:valid"
+		if arn := awsARNExtractRe.FindString(string(body)); arn != "" {
+			detail = "aws:" + arn
+		}
+		return KeyValidationResult{Status: ValidationValid, Provider: "aws", Detail: detail}, nil
 	}
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
 		bodyStr := string(body)
 		if strings.Contains(bodyStr, "InvalidClientTokenId") ||
 			strings.Contains(bodyStr, "SignatureDoesNotMatch") ||
 			strings.Contains(bodyStr, "UnrecognizedClientException") {
-			return ValidationInvalid, nil
+			return KeyValidationResult{Status: ValidationInvalid, Provider: "aws"}, nil
 		}
 	}
-	return ValidationDeferred, fmt.Errorf("AWS STS returned HTTP %d", resp.StatusCode)
+	return KeyValidationResult{Status: ValidationDeferred, Provider: "aws"}, fmt.Errorf("AWS STS returned HTTP %d", resp.StatusCode)
 }
 
-func validateAliyunKey(ctx context.Context, accessKeyID, accessKeySecret string) (string, error) {
+func validateAliyunKey(ctx context.Context, accessKeyID, accessKeySecret string) (KeyValidationResult, error) {
 	nonce, err := randomHexNonce(12)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aliyun"}, err
 	}
 	params := map[string]string{
 		"AccessKeyId":      accessKeyID,
@@ -470,35 +551,41 @@ func validateAliyunKey(ctx context.Context, accessKeyID, accessKeySecret string)
 	endpoint := "https://sts.aliyuncs.com/?" + canonicalQuery + "&Signature=" + aliyunPercentEncode(signature)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aliyun"}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "GShark-key-validator")
 
 	resp, err := keyValidationClient.Do(req)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aliyun"}, err
 	}
 	defer resp.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if readErr != nil {
-		return ValidationDeferred, readErr
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "aliyun"}, readErr
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return ValidationValid, nil
+		var okResp struct {
+			Arn       string `json:"Arn"`
+			AccountId string `json:"AccountId"`
+		}
+		_ = json.Unmarshal(body, &okResp)
+		detail := formatProviderIdentity("aliyun", okResp.Arn, okResp.AccountId)
+		return KeyValidationResult{Status: ValidationValid, Provider: "aliyun", Detail: detail}, nil
 	}
 	var errResp struct {
 		Code string `json:"Code"`
 	}
 	if json.Unmarshal(body, &errResp) == nil {
 		if strings.HasPrefix(errResp.Code, "InvalidAccessKeyId") || errResp.Code == "SignatureDoesNotMatch" {
-			return ValidationInvalid, nil
+			return KeyValidationResult{Status: ValidationInvalid, Provider: "aliyun"}, nil
 		}
 	}
-	return ValidationDeferred, fmt.Errorf("Aliyun STS returned HTTP %d", resp.StatusCode)
+	return KeyValidationResult{Status: ValidationDeferred, Provider: "aliyun"}, fmt.Errorf("Aliyun STS returned HTTP %d", resp.StatusCode)
 }
 
-func validateTencentKey(ctx context.Context, secretID, secretKey string) (string, error) {
+func validateTencentKey(ctx context.Context, secretID, secretKey string) (KeyValidationResult, error) {
 	const (
 		host        = "sts.tencentcloudapi.com"
 		serviceName = "sts"
@@ -524,7 +611,7 @@ func validateTencentKey(ctx context.Context, secretID, secretKey string) (string
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/", strings.NewReader(payload))
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, err
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("X-TC-Action", action)
@@ -537,12 +624,12 @@ func validateTencentKey(ctx context.Context, secretID, secretKey string) (string
 
 	resp, err := keyValidationClient.Do(req)
 	if err != nil {
-		return ValidationDeferred, err
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, err
 	}
 	defer resp.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if readErr != nil {
-		return ValidationDeferred, readErr
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, readErr
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		var result struct {
@@ -555,20 +642,21 @@ func validateTencentKey(ctx context.Context, secretID, secretKey string) (string
 			} `json:"Response"`
 		}
 		if err := json.Unmarshal(body, &result); err != nil {
-			return ValidationDeferred, fmt.Errorf("invalid Tencent STS response: %w", err)
+			return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, fmt.Errorf("invalid Tencent STS response: %w", err)
 		}
 		if result.Response.Error != nil {
 			if strings.HasPrefix(result.Response.Error.Code, "AuthFailure.") {
-				return ValidationInvalid, nil
+				return KeyValidationResult{Status: ValidationInvalid, Provider: "tencent"}, nil
 			}
-			return ValidationDeferred, fmt.Errorf("Tencent STS returned error %q", result.Response.Error.Code)
+			return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, fmt.Errorf("Tencent STS returned error %q", result.Response.Error.Code)
 		}
 		if result.Response.Arn != "" || result.Response.AccountId != "" {
-			return ValidationValid, nil
+			detail := formatProviderIdentity("tencent", result.Response.Arn, result.Response.AccountId)
+			return KeyValidationResult{Status: ValidationValid, Provider: "tencent", Detail: detail}, nil
 		}
-		return ValidationDeferred, errors.New("Tencent STS returned empty identity")
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, errors.New("Tencent STS returned empty identity")
 	}
-	return ValidationDeferred, fmt.Errorf("Tencent STS returned HTTP %d", resp.StatusCode)
+	return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, fmt.Errorf("Tencent STS returned HTTP %d", resp.StatusCode)
 }
 
 func sha256Hex(s string) string {
