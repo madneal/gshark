@@ -35,8 +35,7 @@ const iconMap = {
   time: 'Clock',
   success: 'Monitor',
   's-data': 'Connection',
-  's-opportunity': 'Filter',
-  trophy: 'Trophy'
+  's-opportunity': 'Filter'
 }
 
 const routeIconMap = {
@@ -57,8 +56,7 @@ const routeIconMap = {
   token: 'Key',
   subdomain: 'Share',
   filter: 'Filter',
-  scanLog: 'List',
-  bounty: 'Trophy'
+  scanLog: 'List'
 }
 
 export const menuIcon = (icon, routeName) => routeIconMap[routeName] || iconMap[icon] || 'Menu'

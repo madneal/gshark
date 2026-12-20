@@ -124,3 +124,29 @@ func SwitchRuleStatus(c *gin.Context) {
 	}
 	respondMutation(c, service.SwitchRuleStatus(switchRequest.ID, switchRequest.Status), "切换状态失败", "切换状态失败", "更新成功")
 }
+
+func SearchHackerOne(c *gin.Context) {
+	query := c.Query("query")
+	bountyOnly := c.DefaultQuery("bountyOnly", "true") != "false"
+	list, err := service.SearchHackerOnePrograms(c.Request.Context(), query, bountyOnly)
+	if err != nil {
+		global.GVA_LOG.Error("查询 HackerOne 项目失败", zap.Error(err))
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithDetailed(gin.H{"list": list}, "获取成功", c)
+}
+
+func ImportHackerOne(c *gin.Context) {
+	var req service.HackerOneImportRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	res, err := service.ImportHackerOneRules(c.Request.Context(), req)
+	if err != nil {
+		global.GVA_LOG.Error("导入 HackerOne 规则失败", zap.Error(err))
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithDetailed(res, "导入成功", c)
+}

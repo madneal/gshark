@@ -102,13 +102,8 @@ var apis = []model.SysApi{
 	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/repo/getRepoList", "获取仓库列表", "repo", "GET"},
 	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/scanLog/getScanLogList", "获取扫描日志列表", "scanLog", "GET"},
 	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/scanLog/getScanLogOverview", "获取扫描状态概览", "scanLog", "GET"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/discover", "发现 HackerOne 项目", "bounty", "GET"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/getProgramList", "获取已监控 HackerOne 项目列表", "bounty", "GET"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/createProgram", "导入 HackerOne 项目", "bounty", "POST"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/updateProgram", "更新 HackerOne 项目", "bounty", "PUT"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/syncProgram", "同步 HackerOne 项目规则", "bounty", "POST"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/switchProgramStatus", "启停 HackerOne 项目", "bounty", "POST"},
-	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/bounty/deleteProgram", "删除 HackerOne 项目", "bounty", "DELETE"},
+	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/rule/searchHackerOne", "查询 HackerOne 项目", "rule", "GET"},
+	{global.GVA_MODEL{CreatedAt: time.Now(), UpdatedAt: time.Now()}, "/rule/importHackerOne", "导入 HackerOne 规则", "rule", "POST"},
 }
 
 func (a *api) Init() error {

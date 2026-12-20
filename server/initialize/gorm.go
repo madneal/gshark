@@ -2,7 +2,6 @@ package initialize
 
 import (
 	"errors"
-	"time"
 
 	gormadapter "github.com/casbin/gorm-adapter/v3"
 	"github.com/madneal/gshark/global"
@@ -43,72 +42,30 @@ func MysqlTables(db *gorm.DB) error {
 		model.Repo{},
 		model.Task{},
 		model.ScanLog{},
-		model.BountyProgram{},
 		model.IgnoredRepo{},
 	)
 	if err != nil {
 		global.GVA_LOG.Error("register table failed", zap.Any("err", err))
 		return err
 	}
-	if err := ensureBountyMenuAndPermissions(db); err != nil {
-		global.GVA_LOG.Warn("ensure bounty menu/permissions failed", zap.Error(err))
+	if err := ensureExtraAPIPermissions(db); err != nil {
+		global.GVA_LOG.Warn("ensure extra API permissions failed", zap.Error(err))
 	}
 	global.GVA_LOG.Info("register table success")
 	return nil
 }
 
-func ensureBountyMenuAndPermissions(db *gorm.DB) error {
-	var existingMenus int64
-	if err := db.Model(&model.SysBaseMenu{}).Count(&existingMenus).Error; err != nil || existingMenus == 0 {
+func ensureExtraAPIPermissions(db *gorm.DB) error {
+	var existing int64
+	if err := db.Model(&model.SysApi{}).Count(&existing).Error; err != nil || existing == 0 {
 		return err
 	}
-
-	var bountyMenu model.SysBaseMenu
-	err := db.Where("name = ?", "bounty").First(&bountyMenu).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		bountyMenu = model.SysBaseMenu{
-			GVA_MODEL: global.GVA_MODEL{ID: 32, CreatedAt: time.Now(), UpdatedAt: time.Now()},
-			MenuLevel: 0,
-			ParentId:  "24",
-			Path:      "bounty",
-			Name:      "bounty",
-			Hidden:    false,
-			Component: "view/bounty/bounty.vue",
-			Sort:      0,
-			Meta:      model.Meta{Title: "Bug Bounty", Icon: "trophy"},
-		}
-		if createErr := db.Create(&bountyMenu).Error; createErr != nil {
-			// Fallback without fixed ID if ID 32 is already taken by custom menu.
-			bountyMenu.ID = 0
-			if createErr = db.Create(&bountyMenu).Error; createErr != nil {
-				return createErr
-			}
-		}
-	} else if err != nil {
-		return err
-	}
-
-	var linkCount int64
-	if err := db.Table("sys_authority_menus").
-		Where("sys_authority_authority_id = ? AND sys_base_menu_id = ?", "888", bountyMenu.ID).
-		Count(&linkCount).Error; err == nil && linkCount == 0 {
-		_ = db.Table("sys_authority_menus").Create(map[string]interface{}{
-			"sys_authority_authority_id": "888",
-			"sys_base_menu_id":           bountyMenu.ID,
-		}).Error
-	}
-
-	bountyAPIs := []model.SysApi{
-		{Path: "/bounty/discover", Description: "发现 HackerOne 项目", ApiGroup: "bounty", Method: "GET"},
-		{Path: "/bounty/getProgramList", Description: "获取已监控 HackerOne 项目列表", ApiGroup: "bounty", Method: "GET"},
-		{Path: "/bounty/createProgram", Description: "导入 HackerOne 项目", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/updateProgram", Description: "更新 HackerOne 项目", ApiGroup: "bounty", Method: "PUT"},
-		{Path: "/bounty/syncProgram", Description: "同步 HackerOne 项目规则", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/switchProgramStatus", Description: "启停 HackerOne 项目", ApiGroup: "bounty", Method: "POST"},
-		{Path: "/bounty/deleteProgram", Description: "删除 HackerOne 项目", ApiGroup: "bounty", Method: "DELETE"},
+	extraAPIs := []model.SysApi{
 		{Path: "/searchResult/ignoreRepo", Description: "忽略整个仓库", ApiGroup: "searchResult", Method: "POST"},
+		{Path: "/rule/searchHackerOne", Description: "查询 HackerOne 项目", ApiGroup: "rule", Method: "GET"},
+		{Path: "/rule/importHackerOne", Description: "导入 HackerOne 规则", ApiGroup: "rule", Method: "POST"},
 	}
-	for _, apiItem := range bountyAPIs {
+	for _, apiItem := range extraAPIs {
 		var apiCount int64
 		if err := db.Model(&model.SysApi{}).Where("path = ? AND method = ?", apiItem.Path, apiItem.Method).Count(&apiCount).Error; err == nil && apiCount == 0 {
 			_ = db.Create(&apiItem).Error

@@ -115,3 +115,19 @@ export const
         params
     })
 }
+
+export const searchHackerOne = (params) => {
+    return service({
+        url: "/rule/searchHackerOne",
+        method: 'get',
+        params
+    })
+}
+
+export const importHackerOne = (data) => {
+    return service({
+        url: "/rule/importHackerOne",
+        method: 'post',
+        data
+    })
+}

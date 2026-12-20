@@ -34,7 +34,6 @@ type InsertedFinding struct {
 	Path             string
 	URL              string
 	Keyword          string
-	ProgramName      string
 	ValidationStatus string
 	ValidationDetail string
 }
@@ -167,11 +166,6 @@ func IsRepoIgnored(repo string) bool {
 
 func GetSearchResult(id uint) (err error, searchResult model.SearchResult) {
 	searchResult, err = GetByID[model.SearchResult](id)
-	if err == nil {
-		items := []model.SearchResult{searchResult}
-		EnrichSearchResultsWithPrograms(items)
-		searchResult = items[0]
-	}
 	return
 }
 
@@ -193,16 +187,10 @@ func GetSearchResultInfoList(info request.SearchResultSearch) (err error, list i
 	if info.Status >= 0 {
 		db = db.Where("`status` = ?", info.Status)
 	}
-	if info.ProgramID > 0 {
-		db = db.Where("`program_id` = ?", info.ProgramID)
-	}
 	if info.VerifiedOnly {
 		db = db.Where("`validation_status` = ?", ValidationValid)
 	}
 	total, err = Paginate(db, info.Page, info.PageSize, &searchResults, "id desc")
-	if err == nil {
-		EnrichSearchResultsWithPrograms(searchResults)
-	}
 	return err, searchResults, total
 }
 
@@ -269,7 +257,6 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 	}
 	stats := NewSaveResultStats()
 	stats.Total = len(searchResults)
-	programCache := make(map[string]programRef)
 
 	for _, result := range searchResults {
 		if CheckExistOfSearchResult(&result) {
@@ -293,7 +280,7 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 			continue
 		}
 		result.ValidationStatus = validation.Status
-		result.ValidationDetail = truncateBountyRunes(validation.Detail, 300)
+		result.ValidationDetail = truncateRunes(validation.Detail, 300)
 
 		if global.GVA_CONFIG.System.AiAnalysisEnabled {
 			analysis, err := AnalyzeSearchResult(result)
@@ -316,19 +303,6 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 			}
 		}
 
-		programName := ""
-		if result.ProgramID == 0 && result.Keyword != "" {
-			if cached, ok := programCache[result.Keyword]; ok {
-				result.ProgramID = cached.ID
-				programName = cached.Name
-			} else {
-				ref := FindProgramRefByKeyword(result.Keyword)
-				programCache[result.Keyword] = ref
-				result.ProgramID = ref.ID
-				programName = ref.Name
-			}
-		}
-
 		createErr := CreateSearchResult(result)
 		if createErr != nil {
 			global.GVA_LOG.Error("save search result error", zap.Any("save searchResult error",
@@ -342,7 +316,6 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 				Path:             result.Path,
 				URL:              result.Url,
 				Keyword:          result.Keyword,
-				ProgramName:      programName,
 				ValidationStatus: result.ValidationStatus,
 				ValidationDetail: result.ValidationDetail,
 			})

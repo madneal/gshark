@@ -17,7 +17,6 @@ type Rule struct {
 	Desc         string `json:"desc" form:"desc" gorm:"column:desc;comment:;type:varchar(300);size:300;"`
 	Status       bool   `json:"status" form:"status" gorm:"column:status;comment:;type:int;size:3;"`
 	MatchPattern string `json:"matchPattern" form:"matchPattern" gorm:"column:match_pattern;type:varchar(200);size:200;"`
-	ProgramID    uint   `json:"programId" form:"programId" gorm:"column:program_id;index;"`
 }
 
 func (Rule) TableName() string {

@@ -71,10 +71,10 @@
 
       <section class="config-section">
         <div class="section-header">
-          <h2>Bug Bounty 平台集成</h2>
+          <h2>HackerOne API（可选）</h2>
         </div>
         <el-alert
-          title="选填。配置 HackerOne 个人 API Token 后，可在「Bug Bounty」页面直接拉取私密邀请项目与实时结构化 Scope；不配置也可直接使用 HackerOne / Bugcrowd / Intigriti / YesWeHack 免 Token 公开项目库。"
+          title="选填。用于「规则管理 -> 从 HackerOne 导入」拉取私密邀请项目 Scope；导入公开项目无需配置。"
           type="info"
           :closable="false"
           show-icon
@@ -85,12 +85,6 @@
           </el-form-item>
           <el-form-item label="HackerOne API Token">
             <el-input v-model="config.search.hackeroneToken" type="password" show-password placeholder="在 HackerOne Settings -> API Token 生成"></el-input>
-          </el-form-item>
-          <el-form-item label="公开项目库 Feed URL（可选）" style="grid-column: 1 / -1">
-            <el-input
-              v-model="config.search.bountyFeedUrl"
-              placeholder="留空默认使用 arkadiyt/bounty-targets-data hackerone_data.json"
-            ></el-input>
           </el-form-item>
         </div>
       </section>

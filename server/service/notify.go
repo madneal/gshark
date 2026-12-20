@@ -125,14 +125,11 @@ func FormatFindingsReport(items []InsertedFinding) string {
 }
 
 func formatFindingLine(item InsertedFinding, verified bool) string {
-	parts := make([]string, 0, 4)
+	parts := make([]string, 0, 3)
 	if verified {
 		parts = append(parts, "✅")
 	} else {
 		parts = append(parts, "•")
-	}
-	if item.ProgramName != "" {
-		parts = append(parts, "["+item.ProgramName+"]")
 	}
 	if verified && item.ValidationDetail != "" {
 		parts = append(parts, item.ValidationDetail)
