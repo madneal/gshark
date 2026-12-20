@@ -1275,7 +1275,7 @@ func syncProgramRulesInternal(program *model.BountyProgram) (*BountySyncResult, 
 
 func generateBountyRules(program *model.BountyProgram, targets, providers []string, preset string) []model.Rule {
 	seen := make(map[string]bool)
-	rules := make([]model.Rule, 0, len(targets)*len(providers))
+	rules := make([]model.Rule, 0)
 	prefix := program.Platform + "-" + program.Handle
 
 	addRule := func(ruleType, target, suffix, content, pattern, desc string) {
