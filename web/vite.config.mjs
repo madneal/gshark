@@ -2,6 +2,9 @@ import { fileURLToPath, URL } from 'node:url'
 import { createRequire } from 'node:module'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import AutoImport from 'unplugin-auto-import/vite'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import buildConf from './build.config.js'
 
 const require = createRequire(import.meta.url)
@@ -55,6 +58,14 @@ export default defineConfig(({ mode }) => {
           }
         }
       }),
+      AutoImport({
+        dts: false,
+        resolvers: [ElementPlusResolver()]
+      }),
+      Components({
+        dts: false,
+        resolvers: [ElementPlusResolver()]
+      }),
       htmlTemplatePlugin()
     ],
     resolve: {
@@ -85,12 +96,7 @@ export default defineConfig(({ mode }) => {
           globals: cdnConfigs.reduce((globals, conf) => {
             globals[conf.name] = conf.scope
             return globals
-          }, {}),
-          manualChunks(id) {
-            if (id.includes('node_modules/element-plus')) {
-              return 'chunk-element-plus'
-            }
-          }
+          }, {})
         }
       }
     }

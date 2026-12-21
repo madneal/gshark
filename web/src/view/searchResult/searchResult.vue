@@ -24,6 +24,7 @@
             clearable
             placeholder="全部"
             style="width: 120px"
+            @change="onSubmit"
           >
             <el-option
               v-for="item in statusOptions"
@@ -177,11 +178,11 @@ export default {
       listApi: getSearchResultList,
       dialogFormVisible: false,
       type: "",
-      // null shows placeholder "全部"; normalizeSearchInfo maps it to -1 for the API
-      // (backend skips status filter when Status < 0). Do not bind -1 to the select —
-      // it is not in statusOptions and would render as the literal "-1".
+      // Default to status 0 ("未处理") so triage opens on unprocessed findings.
+      // Clearing the select sets status to null, which normalizeSearchInfo maps to -1
+      // ("全部", backend skips status filter when Status < 0).
       searchInfo: {
-        status: null,
+        status: 0,
         verifiedOnly: false,
       },
       statusOptions: [
@@ -344,7 +345,7 @@ export default {
       });
       if (res.code === 0) {
         this.$message({ type: "success", message: "操作成功" });
-        if (this.tableData.length == ids.length) {
+        if (this.tableData.length == ids.length && this.page > 1) {
           this.page--;
         }
         await this.getTableData();
