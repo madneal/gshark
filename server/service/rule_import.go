@@ -305,7 +305,10 @@ func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) (
 				targets = append(targets, norm)
 			}
 		}
-		nextURL = payload.Links.Next
+		nextURL = strings.TrimSpace(payload.Links.Next)
+		if nextURL != "" && !strings.HasPrefix(nextURL, hackerOneAPIBaseURL) {
+			break
+		}
 	}
 	return targets, nil
 }
@@ -409,7 +412,7 @@ func normalizeImportProviders(in []string) []string {
 		}
 	}
 	if len(out) == 0 {
-		return []string{"github", "postman", "sourcegraph"}
+		return []string{"github", "postman"}
 	}
 	return out
 }

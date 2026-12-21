@@ -71,7 +71,7 @@ func FormatInsertedSummary(keyword string, inserted int, repos []string, hasMore
 }
 
 // FormatFindingsReport formats newly persisted findings with verified live keys
-// pinned at the top, including program name, verified identity, and direct URLs.
+// pinned at the top, including verified identity and direct URLs.
 // When System.NotifyVerifiedOnly is enabled, unverified findings are omitted.
 func FormatFindingsReport(items []InsertedFinding) string {
 	if len(items) == 0 {

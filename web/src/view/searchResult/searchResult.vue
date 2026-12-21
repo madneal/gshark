@@ -452,16 +452,6 @@ export default {
   gap: 4px;
 }
 
-.submit-link {
-  font-size: 12px;
-  color: var(--el-color-success);
-  text-decoration: none;
-}
-
-.submit-link:hover {
-  text-decoration: underline;
-}
-
 .muted-text {
   opacity: 0.5;
 }

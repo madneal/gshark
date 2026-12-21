@@ -42,7 +42,6 @@ func MysqlTables(db *gorm.DB) error {
 		model.Repo{},
 		model.Task{},
 		model.ScanLog{},
-		model.IgnoredRepo{},
 	)
 	if err != nil {
 		global.GVA_LOG.Error("register table failed", zap.Any("err", err))

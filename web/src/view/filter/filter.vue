@@ -30,7 +30,7 @@
       </el-table-column>
       <el-table-column label="过滤类型" prop="filter_type" width="120" />
       <el-table-column label="过滤种类" prop="filter_class" width="120" />
-      <el-table-column label="内容" prop="content" width="120" />
+      <el-table-column label="内容" prop="content" min-width="220" show-overflow-tooltip />
       <el-table-column label="操作">
         <template #default="scope">
           <el-button size="small" type="primary" @click="updateFilter(scope.row)">
@@ -69,6 +69,7 @@
           <el-radio-group v-model="formData.filter_class">
             <el-radio label="extension">文件后缀</el-radio>
             <el-radio label="keyword">关键词</el-radio>
+            <el-radio label="repo">仓库</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="内容：">

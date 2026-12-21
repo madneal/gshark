@@ -8,7 +8,7 @@ type Filter struct {
 	global.GVA_MODEL
 	FilterType  string `json:"filter_type" form:"filter_type" gorm:"column:filter_type;comment:;type:varchar(20);"`
 	FilterClass string `json:"filter_class" form:"filter_class" gorm:"column:filter_class;type:varchar(20);"`
-	Content     string `json:"content" form:"content" gorm:"column:content;type:varchar(100);"`
+	Content     string `json:"content" form:"content" gorm:"column:content;type:varchar(255);size:255;"`
 }
 
 func GetFilterRule() (error, Filter) {

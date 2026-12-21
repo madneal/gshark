@@ -15,12 +15,12 @@ import (
 	"github.com/madneal/gshark/model/request"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 const (
-	rawFileFetchTimeout  = 10 * time.Second
+	rawFileFetchTimeout  = 4 * time.Second
 	rawFileMaxFetchBytes = 64 * 1024
+	maxRepoFilterLen     = 255
 )
 
 var (
@@ -131,23 +131,31 @@ func UpdateSearchResultById(id, status int) (err error) {
 	return err
 }
 
-// IgnoreRepo explicitly mutes an entire repository (for noisy/honeypot repos)
-// and marks all existing findings from that repository as ignored.
+// IgnoreRepo explicitly mutes an entire repository by adding a blacklist/repo
+// entry to the existing filters table (manageable in Filter Management) and
+// marks all existing findings from that repository as ignored.
 func IgnoreRepo(req request.IgnoreRepoReq) error {
 	repo := strings.TrimSpace(req.Repo)
 	if repo == "" {
 		return errors.New("仓库名称不能为空")
 	}
+	filterContent := truncateRunes(repo, maxRepoFilterLen)
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
-		record := model.IgnoredRepo{
-			Repo:   repo,
-			Reason: strings.TrimSpace(req.Reason),
-		}
-		if err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "repo"}},
-			DoUpdates: clause.AssignmentColumns([]string{"reason", "updated_at", "deleted_at"}),
-		}).Create(&record).Error; err != nil {
+		var existing int64
+		if err := tx.Model(&model.Filter{}).
+			Where("filter_type = ? AND filter_class = ? AND content = ?", "blacklist", "repo", filterContent).
+			Count(&existing).Error; err != nil {
 			return err
+		}
+		if existing == 0 {
+			record := model.Filter{
+				FilterType:  "blacklist",
+				FilterClass: "repo",
+				Content:     filterContent,
+			}
+			if err := tx.Create(&record).Error; err != nil {
+				return err
+			}
 		}
 		return tx.Table("search_result").Where("repo = ?", repo).UpdateColumn("status", global.IgnoredStatus).Error
 	})
@@ -157,8 +165,11 @@ func IsRepoIgnored(repo string) bool {
 	if global.GVA_DB == nil || strings.TrimSpace(repo) == "" {
 		return false
 	}
+	filterContent := truncateRunes(strings.TrimSpace(repo), maxRepoFilterLen)
 	var count int64
-	if err := global.GVA_DB.Model(&model.IgnoredRepo{}).Where("repo = ?", repo).Count(&count).Error; err != nil {
+	if err := global.GVA_DB.Model(&model.Filter{}).
+		Where("filter_type = ? AND filter_class = ? AND content = ?", "blacklist", "repo", filterContent).
+		Count(&count).Error; err != nil {
 		return false
 	}
 	return count > 0
@@ -222,11 +233,15 @@ func hydrateRawContent(result *model.SearchResult) {
 
 func githubBlobToRawURL(blobURL string) string {
 	u := strings.TrimSpace(blobURL)
-	if !strings.HasPrefix(u, "https://github.com/") || !strings.Contains(u, "/blob/") {
+	if !strings.HasPrefix(u, "https://github.com/") {
 		return ""
 	}
 	withoutPrefix := strings.TrimPrefix(u, "https://github.com/")
-	return "https://raw.githubusercontent.com/" + strings.Replace(withoutPrefix, "/blob/", "/", 1)
+	parts := strings.SplitN(withoutPrefix, "/", 4)
+	if len(parts) < 4 || parts[0] == "" || parts[1] == "" || parts[2] != "blob" || parts[3] == "" {
+		return ""
+	}
+	return "https://raw.githubusercontent.com/" + parts[0] + "/" + parts[1] + "/" + parts[3]
 }
 
 func fetchGitHubRawFile(ctx context.Context, rawURL string) (string, error) {

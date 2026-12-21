@@ -237,7 +237,7 @@ export default {
       h1Results: [],
       h1Form: {
         handle: "",
-        providers: ["github", "postman", "sourcegraph"],
+        providers: ["github", "postman"],
         preset: "bounty",
       },
       type: "",
