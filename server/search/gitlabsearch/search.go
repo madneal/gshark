@@ -96,6 +96,7 @@ func isGlobalSearchUnsupported(resp *gitlab.Response) bool {
 // Ultimate with it turned on) get full global coverage here.
 func RunGlobalSearchTask(client *gitlab.Client, rules []model.Rule) bool {
 	var notificationContent string
+	var findings []service.InsertedFinding
 	for i, rule := range rules {
 		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
 		if err != nil {
@@ -110,6 +111,7 @@ func RunGlobalSearchTask(client *gitlab.Client, rules []model.Rule) bool {
 			stats := saveGitlabResults(results, &rule.Content, matchPattern)
 			if stats != nil {
 				inserted += stats.Inserted
+				findings = append(findings, stats.Items...)
 				var more bool
 				repos, more = service.AppendUniqueRepos(repos, stats.Repos)
 				hasMore = hasMore || more
@@ -124,7 +126,11 @@ func RunGlobalSearchTask(client *gitlab.Client, rules []model.Rule) bool {
 		}
 		notificationContent += service.FormatInsertedSummary(rule.Content, inserted, repos, hasMore)
 	}
-	notifyGitlabResults("GitLab 敏感信息报告", notificationContent)
+	if len(findings) > 0 {
+		notifyGitlabResults("GitLab 敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifyGitlabResults("GitLab 敏感信息报告", notificationContent)
+	}
 	return true
 }
 
@@ -150,6 +156,7 @@ type gitlabRuleSummary struct {
 	inserted int
 	repos    []string
 	hasMore  bool
+	items    []service.InsertedFinding
 }
 
 type compiledGitlabRule struct {
@@ -195,11 +202,17 @@ func RunSearchTaskByProject(projects []model.Repo, rules []model.Rule, client *g
 	wg.Wait()
 
 	var notificationContent string
+	var findings []service.InsertedFinding
 	for i, item := range compiled {
 		s := summaries[i]
+		findings = append(findings, s.items...)
 		notificationContent += service.FormatInsertedSummary(item.rule.Content, s.inserted, s.repos, s.hasMore)
 	}
-	notifyGitlabResults("GitLab 敏感信息报告", notificationContent)
+	if len(findings) > 0 {
+		notifyGitlabResults("GitLab 敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifyGitlabResults("GitLab 敏感信息报告", notificationContent)
+	}
 }
 
 func searchProjectForRules(project model.Repo, rules []compiledGitlabRule, client *gitlab.Client, mu *sync.Mutex, summaries []gitlabRuleSummary) {
@@ -210,6 +223,7 @@ func searchProjectForRules(project model.Repo, rules []compiledGitlabRule, clien
 			if stats != nil && stats.Inserted > 0 {
 				mu.Lock()
 				summaries[i].inserted += stats.Inserted
+				summaries[i].items = append(summaries[i].items, stats.Items...)
 				var more bool
 				summaries[i].repos, more = service.AppendUniqueRepos(summaries[i].repos, stats.Repos)
 				summaries[i].hasMore = summaries[i].hasMore || more

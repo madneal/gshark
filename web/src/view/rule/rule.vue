@@ -37,6 +37,9 @@
           </el-upload>
         </el-form-item>
         <el-form-item>
+          <el-button @click="openH1Dialog">从 HackerOne 导入</el-button>
+        </el-form-item>
+        <el-form-item>
           <el-link
             href="https://github.com/madneal/gshark/blob/master/template.csv"
             type="primary"
@@ -145,6 +148,62 @@
         </div>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="h1DialogVisible" title="从 HackerOne 导入规则" width="600px">
+      <el-form label-width="95px">
+        <el-form-item label="搜索项目">
+          <div class="h1-search-row">
+            <el-input
+              v-model="h1Query"
+              clearable
+              placeholder="输入项目名、handle 或域名，如 shopify"
+              @keyup.enter="searchH1"
+            />
+            <el-checkbox v-model="h1BountyOnly" @change="searchH1">仅赏金</el-checkbox>
+            <el-button type="primary" :loading="h1Searching" @click="searchH1">搜索</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="h1Results.length" label="选择项目">
+          <div class="h1-results-list">
+            <div
+              v-for="item in h1Results"
+              :key="item.handle"
+              class="h1-result-item"
+              :class="{ active: h1Form.handle === item.handle }"
+              @click="h1Form.handle = item.handle"
+            >
+              <span><strong>{{ item.name }}</strong> ({{ item.handle }})</span>
+              <span class="h1-meta">{{ (item.targets || []).length }} 个资产</span>
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="Handle" required>
+          <el-input v-model="h1Form.handle" placeholder="可直接输入公开或私密项目的 HackerOne handle" />
+        </el-form-item>
+        <el-form-item label="扫描源">
+          <el-checkbox-group v-model="h1Form.providers">
+            <el-checkbox value="github">github</el-checkbox>
+            <el-checkbox value="postman">postman</el-checkbox>
+            <el-checkbox value="sourcegraph">sourcegraph</el-checkbox>
+            <el-checkbox value="gitlab">gitlab</el-checkbox>
+            <el-checkbox value="github_issue">github_issue</el-checkbox>
+            <el-checkbox value="gist">gist</el-checkbox>
+            <el-checkbox value="domain">domain</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item label="规则模板">
+          <el-radio-group v-model="h1Form.preset">
+            <el-radio value="bounty">实战高危</el-radio>
+            <el-radio value="cloud">仅云密钥</el-radio>
+            <el-radio value="minimal">原样单条</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="h1DialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="h1Importing" @click="submitH1Import">导入规则</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -157,6 +216,8 @@ import {
   findRule,
   getRuleList,
   switchRule,
+  searchHackerOne,
+  importHackerOne,
 } from "@/api/rule";
 import { formatDate } from "@/utils/date";
 import infoList from "@/mixins/infoList";
@@ -168,6 +229,17 @@ export default {
     return {
       listApi: getRuleList,
       dialogFormVisible: false,
+      h1DialogVisible: false,
+      h1Query: "",
+      h1BountyOnly: true,
+      h1Searching: false,
+      h1Importing: false,
+      h1Results: [],
+      h1Form: {
+        handle: "",
+        providers: ["github", "postman"],
+        preset: "bounty",
+      },
       type: "",
       multipleSelection: [],
       formData: {
@@ -300,6 +372,41 @@ export default {
       this.dialogFormVisible = true;
       this.formData.ruleType = [];
     },
+    openH1Dialog() {
+      this.h1DialogVisible = true;
+      if (!this.h1Results.length) {
+        this.searchH1();
+      }
+    },
+    async searchH1() {
+      this.h1Searching = true;
+      try {
+        const res = await searchHackerOne({ query: this.h1Query, bountyOnly: this.h1BountyOnly });
+        if (res.code === 0) {
+          this.h1Results = res.data.list || [];
+        }
+      } finally {
+        this.h1Searching = false;
+      }
+    },
+    async submitH1Import() {
+      if (!this.h1Form.handle.trim()) {
+        this.$message.warning("请选择或输入 HackerOne handle");
+        return;
+      }
+      this.h1Importing = true;
+      try {
+        const res = await importHackerOne(this.h1Form);
+        if (res.code === 0) {
+          const d = res.data || {};
+          this.$message.success(`导入完成：${d.targets || 0} 个资产，新增 ${d.created || 0} 条规则，跳过 ${d.skipped || 0} 条`);
+          this.h1DialogVisible = false;
+          await this.getTableData();
+        }
+      } finally {
+        this.h1Importing = false;
+      }
+    },
   },
   async created() {
     await this.getTableData();
@@ -322,5 +429,40 @@ export default {
 
 .rule-table :deep(.el-table__body .cell) {
   line-height: 24px;
+}
+
+.h1-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.h1-results-list {
+  width: 100%;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.h1-result-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.h1-result-item:hover,
+.h1-result-item.active {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.h1-meta {
+  font-size: 12px;
+  opacity: 0.72;
 }
 </style>

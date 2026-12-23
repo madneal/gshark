@@ -108,7 +108,7 @@ func ValidateSearchResultKeys(result model.SearchResult) (string, error) {
 // ValidateSearchResultKeysDetailed validates detected keys and returns both status
 // and a non-secret verified identity summary (e.g. AWS ARN, Slack team, GitHub user).
 func ValidateSearchResultKeysDetailed(result model.SearchResult) (KeyValidationResult, error) {
-	keys := detectKeys(SearchResultContent(result))
+	keys := detectKeys(SearchResultFullContent(result))
 	if len(keys) == 0 {
 		return KeyValidationResult{Status: ValidationSkipped}, nil
 	}

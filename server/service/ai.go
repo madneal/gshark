@@ -118,9 +118,25 @@ func TestAIConfig(aiConfig config.System) ([]AIProviderTestResult, error) {
 	return results, nil
 }
 
+// SearchResultFullContent returns the hydrated raw file content when available,
+// falling back to text matches or raw match snippet without AI length truncation.
+func SearchResultFullContent(result model.SearchResult) string {
+	if raw := strings.TrimSpace(result.RawContent); raw != "" {
+		return raw
+	}
+	return extractSearchResultSnippet(result)
+}
+
 // SearchResultContent extracts only the evidence sent to the model and caps
 // its size so a large match cannot consume unbounded API tokens or memory.
 func SearchResultContent(result model.SearchResult) string {
+	if raw := strings.TrimSpace(result.RawContent); raw != "" {
+		return truncateAIContent(raw)
+	}
+	return truncateAIContent(extractSearchResultSnippet(result))
+}
+
+func extractSearchResultSnippet(result model.SearchResult) string {
 	var content strings.Builder
 	var textMatches []model.TextMatch
 	if len(result.TextMatchesJson) > 0 && json.Valid(result.TextMatchesJson) {
@@ -138,7 +154,7 @@ func SearchResultContent(result model.SearchResult) string {
 	if content.Len() == 0 {
 		content.WriteString(result.Matches)
 	}
-	return truncateAIContent(strings.TrimSpace(content.String()))
+	return strings.TrimSpace(content.String())
 }
 
 func truncateAIContent(content string) string {

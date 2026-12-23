@@ -115,8 +115,8 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 					if v, ok := payload["filter_type"]; ok && v != "whitelist" && v != "blacklist" {
 						return fmt.Errorf("--type must be whitelist or blacklist")
 					}
-					if v, ok := payload["filter_class"]; ok && v != "extension" && v != "keyword" {
-						return fmt.Errorf("--class must be extension or keyword")
+					if v, ok := payload["filter_class"]; ok && v != "extension" && v != "keyword" && v != "repo" {
+						return fmt.Errorf("--class must be extension, keyword, or repo")
 					}
 				}
 				var id uint64

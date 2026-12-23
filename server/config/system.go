@@ -16,6 +16,7 @@ type System struct {
 	AiServer          string       `mapstructure:"ai_server" json:"aiServer" yaml:"ai_server"`
 	AiToken           string       `mapstructure:"ai_token" json:"aiToken" yaml:"ai_token"`
 	Model             string       `mapstructure:"model" json:"model" yaml:"model"`
-	AiAnalysisEnabled bool         `mapstructure:"ai_analysis_enabled" json:"aiAnalysisEnabled" yaml:"ai_analysis_enabled"`
-	AiProviders       []AIProvider `mapstructure:"ai_providers" json:"aiProviders" yaml:"ai_providers"`
+	AiAnalysisEnabled  bool         `mapstructure:"ai_analysis_enabled" json:"aiAnalysisEnabled" yaml:"ai_analysis_enabled"`
+	AiProviders        []AIProvider `mapstructure:"ai_providers" json:"aiProviders" yaml:"ai_providers"`
+	NotifyVerifiedOnly bool         `mapstructure:"notify_verified_only" json:"notifyVerifiedOnly" yaml:"notify_verified_only"`
 }

@@ -78,6 +78,7 @@ var carbines = []gormadapter.CasbinRule{
 	{PType: "p", V0: "888", V1: "/searchResult/getSearchResultList", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/searchResult/exportSearchResult", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/searchResult/updateSearchResultStatusByIds", V2: "POST"},
+	{PType: "p", V0: "888", V1: "/searchResult/ignoreRepo", V2: "POST"},
 	{PType: "p", V0: "888", V1: "/subdomain/createSubdomain", V2: "POST"},
 	{PType: "p", V0: "888", V1: "/subdomain/deleteSubdomain", V2: "DELETE"},
 	{PType: "p", V0: "888", V1: "/subdomain/deleteSubdomainByIds", V2: "DELETE"},
@@ -98,6 +99,8 @@ var carbines = []gormadapter.CasbinRule{
 	{PType: "p", V0: "888", V1: "/repo/getRepoList", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/scanLog/getScanLogList", V2: "GET"},
 	{PType: "p", V0: "888", V1: "/scanLog/getScanLogOverview", V2: "GET"},
+	{PType: "p", V0: "888", V1: "/rule/searchHackerOne", V2: "GET"},
+	{PType: "p", V0: "888", V1: "/rule/importHackerOne", V2: "POST"},
 }
 
 func (c *casbin) Init() error {

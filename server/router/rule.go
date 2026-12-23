@@ -17,5 +17,7 @@ func InitRuleRouter(Router *gin.RouterGroup) {
 		RuleRouter.GET("getRuleList", api.GetRuleList)            // 获取Rule列表
 		RuleRouter.POST("switchRuleStatus", api.SwitchRuleStatus)
 		RuleRouter.POST("uploadRules", api.UploadRules)
+		RuleRouter.GET("searchHackerOne", api.SearchHackerOne)
+		RuleRouter.POST("importHackerOne", api.ImportHackerOne)
 	}
 }

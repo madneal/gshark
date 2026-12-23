@@ -34,6 +34,9 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="searchInfo.verifiedOnly" @change="onSubmit">仅看已验活</el-checkbox>
+        </el-form-item>
         <el-form-item class="filter-actions">
           <div class="filter-actions__btns">
             <el-button type="primary" @click="onSubmit">查询</el-button>
@@ -93,6 +96,17 @@
           ></pre>
         </template>
       </el-table-column>
+      <el-table-column label="验活" width="150">
+        <template #default="scope">
+          <div v-if="scope.row.validationStatus === 'valid'" class="program-badge-cell">
+            <el-tag size="small" type="success" effect="dark">已验活</el-tag>
+            <span v-if="scope.row.validationDetail" class="verified-detail" :title="scope.row.validationDetail">
+              {{ scope.row.validationDetail }}
+            </span>
+          </div>
+          <span v-else class="muted-text">--</span>
+        </template>
+      </el-table-column>
       <el-table-column label="关键词" prop="keyword" width="100" show-overflow-tooltip />
       <el-table-column label="日期" width="100">
         <template #default="scope">{{ formatDate(scope.row.CreatedAt) }}</template>
@@ -104,7 +118,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="170">
+      <el-table-column label="操作" width="245">
         <template #default="scope">
           <el-button
             size="small"
@@ -121,6 +135,14 @@
             @click="updateSearchResult(scope.row, 2)"
           >
             忽略
+          </el-button>
+          <el-button
+            size="small"
+            type="warning"
+            plain
+            @click="confirmIgnoreRepo(scope.row)"
+          >
+            忽略整仓
           </el-button>
         </template>
       </el-table-column>
@@ -140,10 +162,9 @@
 
 <script>
 import {
-  findSearchResult,
   getSearchResultList,
-  updateSearchResult,
   updateSearchResultStatusByIds,
+  ignoreRepo,
   exportSearchResult,
 } from "@/api/searchResult";
 import { formatDate } from "@/utils/date";
@@ -162,6 +183,7 @@ export default {
       // ("全部", backend skips status filter when Status < 0).
       searchInfo: {
         status: 0,
+        verifiedOnly: false,
       },
       statusOptions: [
         { label: "未处理", value: 0 },
@@ -192,6 +214,9 @@ export default {
       const info = { ...this.searchInfo };
       if (info.status === null || info.status === undefined || info.status === "") {
         info.status = -1;
+      }
+      if (!info.verifiedOnly) {
+        delete info.verifiedOnly;
       }
       return info;
     },
@@ -327,23 +352,37 @@ export default {
       }
     },
     async updateSearchResult(row, status) {
-      const res = await findSearchResult({ ID: row.ID });
-      this.type = "update";
-      if (res.code === 0) {
-        res.data.searchResult.status = status;
-        this.formData = res.data.searchResult;
-        const updateRes = await updateSearchResult({
-          repo: this.formData.repo,
-          status: status,
+      const updateRes = await updateSearchResultStatusByIds({
+        ids: [row.ID],
+        status,
+      });
+      if (updateRes.code === 0) {
+        this.$message({
+          type: "success",
+          message: status === 1 ? "已确认" : "已忽略",
         });
-        if (updateRes.code === 0) {
-          this.$message({
-            type: "success",
-            message: status === 1 ? "已确认" : "已忽略",
-          });
-          await this.getTableData();
-        }
+        await this.getTableData();
       }
+    },
+    confirmIgnoreRepo(row) {
+      if (!row.repo) return;
+      this.$confirm(
+        `确定忽略整个仓库「${row.repo}」吗？该仓库的历史和后续扫描结果都将被自动跳过。`,
+        "忽略整仓",
+        {
+          confirmButtonText: "忽略整仓",
+          cancelButtonText: "取消",
+          type: "warning",
+        }
+      )
+        .then(async () => {
+          const res = await ignoreRepo({ repo: row.repo });
+          if (res.code === 0) {
+            this.$message.success(`已忽略整仓：${row.repo}`);
+            await this.getTableData();
+          }
+        })
+        .catch(() => {});
     },
   },
   async created() {
@@ -404,6 +443,26 @@ export default {
 
 .action-row :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.program-badge-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.muted-text {
+  opacity: 0.5;
+}
+
+.verified-detail {
+  font-size: 11px;
+  opacity: 0.78;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
 

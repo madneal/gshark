@@ -36,6 +36,7 @@ func searchCode(client *Client, rules []model.Rule) error {
 		return nil
 	}
 	var content string
+	var findings []service.InsertedFinding
 	var scanErrors []error
 	for _, rule := range rules {
 		query, err := BuildQuery(rule.Content)
@@ -57,6 +58,7 @@ func searchCode(client *Client, rules []model.Rule) error {
 			searchResults := ConvertToSearchResults(page, rule.Content)
 			stats := saveGithubResults(searchResults, matchPattern)
 			ruleInserted += stats.Inserted
+			findings = append(findings, stats.Items...)
 			var more bool
 			ruleRepos, more = appendUniqueRepos(ruleRepos, stats.Repos)
 			ruleHasMoreRepos = ruleHasMoreRepos || more
@@ -79,7 +81,11 @@ func searchCode(client *Client, rules []model.Rule) error {
 			content += fmt.Sprintf("%s: %d条%s<br>", rule.Content, ruleInserted, repoInfo)
 		}
 	}
-	notifyNewResults("Github敏感信息报告", content)
+	if len(findings) > 0 {
+		notifyNewResults("Github敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifyNewResults("Github敏感信息报告", content)
+	}
 	return errors.Join(scanErrors...)
 }
 

@@ -3,6 +3,7 @@ package initialize
 import (
 	"errors"
 
+	gormadapter "github.com/casbin/gorm-adapter/v3"
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/model"
 	"go.uber.org/zap"
@@ -46,7 +47,40 @@ func MysqlTables(db *gorm.DB) error {
 		global.GVA_LOG.Error("register table failed", zap.Any("err", err))
 		return err
 	}
+	if err := ensureExtraAPIPermissions(db); err != nil {
+		global.GVA_LOG.Warn("ensure extra API permissions failed", zap.Error(err))
+	}
 	global.GVA_LOG.Info("register table success")
+	return nil
+}
+
+func ensureExtraAPIPermissions(db *gorm.DB) error {
+	var existing int64
+	if err := db.Model(&model.SysApi{}).Count(&existing).Error; err != nil || existing == 0 {
+		return err
+	}
+	extraAPIs := []model.SysApi{
+		{Path: "/searchResult/ignoreRepo", Description: "忽略整个仓库", ApiGroup: "searchResult", Method: "POST"},
+		{Path: "/rule/searchHackerOne", Description: "查询 HackerOne 项目", ApiGroup: "rule", Method: "GET"},
+		{Path: "/rule/importHackerOne", Description: "导入 HackerOne 规则", ApiGroup: "rule", Method: "POST"},
+	}
+	for _, apiItem := range extraAPIs {
+		var apiCount int64
+		if err := db.Model(&model.SysApi{}).Where("path = ? AND method = ?", apiItem.Path, apiItem.Method).Count(&apiCount).Error; err == nil && apiCount == 0 {
+			_ = db.Create(&apiItem).Error
+		}
+		var casbinCount int64
+		if err := db.Model(&gormadapter.CasbinRule{}).
+			Where("p_type = ? AND v0 = ? AND v1 = ? AND v2 = ?", "p", "888", apiItem.Path, apiItem.Method).
+			Count(&casbinCount).Error; err == nil && casbinCount == 0 {
+			_ = db.Create(&gormadapter.CasbinRule{
+				PType: "p",
+				V0:    "888",
+				V1:    apiItem.Path,
+				V2:    apiItem.Method,
+			}).Error
+		}
+	}
 	return nil
 }
 

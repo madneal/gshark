@@ -11,6 +11,7 @@ import (
 var supportedFilterClasses = map[string]struct{}{
 	"extension": {},
 	"keyword":   {},
+	"repo":      {},
 }
 
 func validateFilterClass(class string) error {
@@ -52,7 +53,7 @@ func GetFilter(id uint) (err error, filter model.Filter) {
 
 func GetFilterInfoList(info request.FilterSearch) (err error, list interface{}, total int64) {
 	db := global.GVA_DB.Model(&model.Filter{}).
-		Where("filter_class IN ?", []string{"extension", "keyword"})
+		Where("filter_class IN ?", []string{"extension", "keyword", "repo"})
 	var filters []model.Filter
 	total, err = Paginate(db, info.Page, info.PageSize, &filters, "")
 	return err, filters, total

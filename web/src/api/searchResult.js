@@ -89,3 +89,11 @@ export const exportSearchResult = async (params) => {
          data
      })
  }
+
+ export const ignoreRepo = (data) => {
+     return service({
+         url: '/searchResult/ignoreRepo',
+         method: 'post',
+         data
+     })
+ }

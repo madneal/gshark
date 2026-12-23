@@ -17,5 +17,6 @@ func InitSearchResultRouter(Router *gin.RouterGroup) {
 		SearchResultRouter.GET("getSearchResultList", api.GetSearchResultList)
 		SearchResultRouter.GET("exportSearchResult", api.ExportSearchResult)
 		SearchResultRouter.POST("updateSearchResultStatusByIds", api.UpdateSearchResultByIds)
+		SearchResultRouter.POST("ignoreRepo", api.IgnoreRepo)
 	}
 }

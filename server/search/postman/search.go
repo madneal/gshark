@@ -100,6 +100,7 @@ func RunTask() model.ScanOutcome {
 func Search(rules *[]model.Rule) error {
 	var searchErrors []error
 	var notificationContent string
+	var findings []service.InsertedFinding
 	for _, rule := range *rules {
 		matchPattern, err := service.CompileMatchPattern(rule.MatchPattern)
 		if err != nil {
@@ -107,31 +108,38 @@ func Search(rules *[]model.Rule) error {
 			searchErrors = append(searchErrors, fmt.Errorf("compile match pattern for %q: %w", rule.Content, err))
 			continue
 		}
-		inserted, repos, hasMore, err := searchByTypeWithPattern(rule.Content, "request", matchPattern)
+		inserted, repos, hasMore, items, err := searchByTypeWithPattern(rule.Content, "request", matchPattern)
 		if err != nil {
 			searchErrors = append(searchErrors, err)
 			continue
 		}
+		findings = append(findings, items...)
 		notificationContent += service.FormatInsertedSummary(rule.Content, inserted, repos, hasMore)
 	}
-	notifyPostmanResults("Postman 敏感信息报告", notificationContent)
+	if len(findings) > 0 {
+		notifyPostmanResults("Postman 敏感信息报告", service.FormatFindingsReport(findings))
+	} else if !global.GVA_CONFIG.System.NotifyVerifiedOnly {
+		notifyPostmanResults("Postman 敏感信息报告", notificationContent)
+	}
 	return errors.Join(searchErrors...)
 }
 
 func SearchByType(keyword, searchType string) error {
-	_, _, _, err := searchByTypeWithPattern(keyword, searchType, nil)
+	_, _, _, _, err := searchByTypeWithPattern(keyword, searchType, nil)
 	return err
 }
 
-func searchByTypeWithPattern(keyword, searchType string, matchPattern *regexp.Regexp) (int, []string, bool, error) {
+func searchByTypeWithPattern(keyword, searchType string, matchPattern *regexp.Regexp) (int, []string, bool, []service.InsertedFinding, error) {
 	var inserted int
 	var repos []string
 	var hasMore bool
+	var items []service.InsertedFinding
 	err := SearchAPIStream(keyword, searchType, func(res PostmanRes) error {
 		results := res.ConvertToSearchResult(keyword)
 		stats := savePostmanResults(*results, matchPattern)
 		global.GVA_LOG.Info(stats.Summary(keyword, "Postman"))
 		inserted += stats.Inserted
+		items = append(items, stats.Items...)
 		var more bool
 		repos, more = service.AppendUniqueRepos(repos, stats.Repos)
 		hasMore = hasMore || more
@@ -140,7 +148,7 @@ func searchByTypeWithPattern(keyword, searchType string, matchPattern *regexp.Re
 	if err != nil {
 		global.GVA_LOG.Error("postman SearchAPI err", zap.Error(err))
 	}
-	return inserted, repos, hasMore, err
+	return inserted, repos, hasMore, items, err
 }
 
 func (res *PostmanRes) ConvertToSearchResult(keyword string) *[]model.SearchResult {

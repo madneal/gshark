@@ -57,7 +57,7 @@
       >
         <span
           class="status-dot"
-          :class="{ on: Boolean(config.system.gitlabBase || config.search['sourcegraph-token']) }"
+          :class="{ on: Boolean(config.system.gitlabBase || config.search['sourcegraph-token'] || config.search.hackeroneToken) }"
         />
         <span>扫描源</span>
         <span class="status-state">{{ sourceSummary }}</span>
@@ -69,6 +69,29 @@
         <!-- Tab 1: 告警通知 -->
         <el-tab-pane label="告警通知" name="notify">
           <div class="card-stack">
+            <section class="setting-card">
+              <div class="setting-card__head setting-card__head--solo">
+                <div class="setting-card__meta">
+                  <div class="setting-card__title-row">
+                    <h2>仅推送已验活高危告警</h2>
+                    <el-tag
+                      size="small"
+                      :type="config.system.notifyVerifiedOnly ? 'success' : 'info'"
+                      effect="plain"
+                    >
+                      {{ config.system.notifyVerifiedOnly ? '已启用' : '全部推送' }}
+                    </el-tag>
+                  </div>
+                  <p class="setting-card__desc">
+                    开启后，企业微信和邮件仅推送通过只读验活的真实有效密钥，彻底过滤未验活噪音。
+                  </p>
+                </div>
+                <div class="setting-card__controls">
+                  <el-switch v-model="config.system.notifyVerifiedOnly" />
+                </div>
+              </div>
+            </section>
+
             <section class="setting-card">
               <div class="setting-card__head">
                 <div class="setting-card__meta">
@@ -315,6 +338,39 @@
                 </div>
               </div>
             </section>
+
+            <section class="setting-card">
+              <div class="setting-card__head">
+                <div class="setting-card__meta">
+                  <div class="setting-card__title-row">
+                    <h2>HackerOne API（可选）</h2>
+                  </div>
+                  <p class="setting-card__desc">
+                    选填。用于在「规则管理 → 从 HackerOne 导入」拉取私密邀请项目 Scope；导入公开项目无需配置。
+                  </p>
+                </div>
+              </div>
+              <div class="setting-card__body">
+                <div class="field-grid two">
+                  <el-form-item label="HackerOne Username">
+                    <el-input
+                      v-model="config.search.hackeroneUsername"
+                      clearable
+                      placeholder="HackerOne 账号用户名"
+                    />
+                  </el-form-item>
+                  <el-form-item label="HackerOne API Token">
+                    <el-input
+                      v-model="config.search.hackeroneToken"
+                      type="password"
+                      show-password
+                      clearable
+                      placeholder="在 HackerOne Settings -> API Token 生成"
+                    />
+                  </el-form-item>
+                </div>
+              </div>
+            </section>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -332,7 +388,7 @@ export default {
     return {
       activeTab: "notify",
       config: {
-        system: { aiProviders: [], aiAnalysisEnabled: false, gitlabBase: "" },
+        system: { aiProviders: [], aiAnalysisEnabled: false, notifyVerifiedOnly: false, gitlabBase: "" },
         jwt: {},
         casbin: {},
         mysql: {},
@@ -340,7 +396,7 @@ export default {
         local: {},
         email: { enable: false },
         wechat: { enable: false },
-        search: { "sourcegraph-url": "", "sourcegraph-token": "" },
+        search: { "sourcegraph-url": "", "sourcegraph-token": "", hackeroneUsername: "", hackeroneToken: "" },
         captcha: {},
       },
       savedSnapshot: "",
@@ -359,6 +415,7 @@ export default {
       const enabled = [];
       if (this.config.system?.gitlabBase) enabled.push("GitLab");
       if (this.config.search?.["sourcegraph-token"]) enabled.push("Sourcegraph");
+      if (this.config.search?.hackeroneToken) enabled.push("HackerOne");
       return enabled.length ? enabled.join(" / ") : "默认";
     },
   },
@@ -606,6 +663,11 @@ export default {
   gap: 16px;
   padding: 18px 20px 14px;
   border-bottom: 1px solid var(--gs-border);
+
+  &.setting-card__head--solo {
+    padding-bottom: 18px;
+    border-bottom: none;
+  }
 }
 
 .setting-card__meta {
