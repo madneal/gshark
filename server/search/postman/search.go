@@ -135,8 +135,11 @@ func searchByTypeWithPattern(keyword, searchType string, matchPattern *regexp.Re
 	var hasMore bool
 	var items []service.InsertedFinding
 	err := SearchAPIStream(keyword, searchType, func(res PostmanRes) error {
-		results := res.ConvertToSearchResult(keyword)
-		stats := savePostmanResults(*results, matchPattern)
+		results := filterPostmanResultsByKeyword(*res.ConvertToSearchResult(keyword), keyword)
+		if len(results) == 0 {
+			return nil
+		}
+		stats := savePostmanResults(results, matchPattern)
 		global.GVA_LOG.Info(stats.Summary(keyword, "Postman"))
 		inserted += stats.Inserted
 		items = append(items, stats.Items...)
@@ -165,6 +168,24 @@ func (res *PostmanRes) ConvertToSearchResult(keyword string) *[]model.SearchResu
 		results = append(results, result)
 	}
 	return &results
+}
+
+// filterPostmanResultsByKeyword drops fuzzy Postman hits for domain-style rules
+// (e.g. "feed-web.tw.coupang.com" matching unrelated "HV Web Feed" collections)
+// before database lookup, key validation, or AI analysis.
+func filterPostmanResultsByKeyword(results []model.SearchResult, keyword string) []model.SearchResult {
+	kw := strings.ToLower(strings.Trim(strings.TrimSpace(keyword), `"'`))
+	if kw == "" || strings.ContainsAny(kw, " \t\r\n") || !strings.Contains(kw, ".") {
+		return results
+	}
+	filtered := make([]model.SearchResult, 0, len(results))
+	for _, r := range results {
+		haystack := strings.ToLower(r.Matches + "\n" + r.Repo)
+		if strings.Contains(haystack, kw) {
+			filtered = append(filtered, r)
+		}
+	}
+	return filtered
 }
 
 func SearchAPI(rule, searchType string) (*[]PostmanRes, error) {
