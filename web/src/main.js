@@ -59,16 +59,6 @@ app.use(Bus)
 // 按钮权限指令
 auth(app)
 
-// 新版本部署后旧页面懒加载分片 404 时自动刷新一次，避免白屏
-window.addEventListener('vite:preloadError', () => {
-  const key = 'gshark_chunk_reload_at'
-  const last = Number(sessionStorage.getItem(key) || 0)
-  if (Date.now() - last > 10000) {
-    sessionStorage.setItem(key, String(Date.now()))
-    window.location.reload()
-  }
-})
-
 app.mount('#app')
 
 export default app
