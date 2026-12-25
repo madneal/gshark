@@ -1,16 +1,20 @@
 import service from '@/utils/request'
 
-export const getScanLogList = (params) => {
+export const getScanLogList = (params, config = {}) => {
     return service({
         url: '/scanLog/getScanLogList',
         method: 'get',
-        params
+        params,
+        donNotShowLoading: true,
+        ...config
     })
 }
 
-export const getScanLogOverview = () => {
+export const getScanLogOverview = (config = {}) => {
     return service({
         url: '/scanLog/getScanLogOverview',
-        method: 'get'
+        method: 'get',
+        donNotShowLoading: true,
+        ...config
     })
 }

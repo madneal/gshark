@@ -74,7 +74,7 @@
         <span>自动刷新</span>
         <el-switch v-model="autoRefresh" @change="syncTimer" />
         <el-tooltip content="立即刷新" placement="top">
-          <el-button :icon="Refresh" circle :loading="loading" aria-label="立即刷新" @click="refreshAll" />
+          <el-button :icon="Refresh" circle :loading="loading" aria-label="立即刷新" @click="refreshAll({ silent: false })" />
         </el-tooltip>
       </div>
     </div>
@@ -160,6 +160,7 @@ export default {
       pageSize: 30,
       total: 0,
       loading: false,
+      silentRefreshing: false,
       autoRefresh: true,
       timer: null,
     };
@@ -214,20 +215,28 @@ export default {
       if (provider.status === "running") return `心跳 ${formatDate(provider.heartbeatAt) || "--"}`;
       return formatDate(provider.finishedAt || provider.CreatedAt) || "--";
     },
-    async refreshAll() {
-      if (this.loading) return;
-      this.loading = true;
+    async refreshAll({ silent = false } = {}) {
+      if (this.loading || this.silentRefreshing) return;
+      if (silent) {
+        this.silentRefreshing = true;
+      } else {
+        this.loading = true;
+      }
       try {
+        const reqCfg = silent ? { hideErrorMessage: true } : {};
         const [overviewRes, listRes] = await Promise.all([
-          getScanLogOverview(),
-          getScanLogList({
-            page: this.page,
-            pageSize: this.pageSize,
-            ...this.searchInfo,
-          }),
+          getScanLogOverview(reqCfg),
+          getScanLogList(
+            {
+              page: this.page,
+              pageSize: this.pageSize,
+              ...this.searchInfo,
+            },
+            reqCfg
+          ),
         ]);
-        if (overviewRes.code === 0) this.overview = overviewRes.data || { ...EMPTY_OVERVIEW };
-        if (listRes.code === 0) {
+        if (overviewRes?.code === 0) this.overview = overviewRes.data || { ...EMPTY_OVERVIEW };
+        if (listRes?.code === 0) {
           this.tableData = listRes.data.list || [];
           this.total = listRes.data.total || 0;
           this.page = listRes.data.page || this.page;
@@ -235,37 +244,68 @@ export default {
         }
       } finally {
         this.loading = false;
+        this.silentRefreshing = false;
       }
     },
     applyFilters() {
       this.page = 1;
-      this.refreshAll();
+      this.refreshAll({ silent: false });
     },
     resetFilters() {
       this.searchInfo = { provider: "", status: "" };
       this.page = 1;
-      this.refreshAll();
+      this.refreshAll({ silent: false });
     },
     handleCurrentChange(page) {
       this.page = page;
-      this.refreshAll();
+      this.refreshAll({ silent: false });
     },
     handleSizeChange(pageSize) {
       this.pageSize = pageSize;
       this.page = 1;
-      this.refreshAll();
+      this.refreshAll({ silent: false });
+    },
+    stopTimer() {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
     },
     syncTimer() {
-      if (this.timer) clearInterval(this.timer);
-      this.timer = this.autoRefresh ? setInterval(this.refreshAll, 5000) : null;
+      this.stopTimer();
+      if (!this.autoRefresh || document.hidden) return;
+      this.timer = setInterval(() => {
+        if (!document.hidden) {
+          this.refreshAll({ silent: true });
+        }
+      }, 5000);
+    },
+    handleVisibilityChange() {
+      if (document.hidden) {
+        this.stopTimer();
+      } else if (this.autoRefresh) {
+        this.refreshAll({ silent: true });
+        this.syncTimer();
+      }
     },
   },
   created() {
-    this.refreshAll();
+    this.refreshAll({ silent: false });
     this.syncTimer();
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
+  },
+  activated() {
+    if (this.autoRefresh) {
+      this.refreshAll({ silent: true });
+      this.syncTimer();
+    }
+  },
+  deactivated() {
+    this.stopTimer();
   },
   beforeUnmount() {
-    if (this.timer) clearInterval(this.timer);
+    this.stopTimer();
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
   },
 };
 </script>
