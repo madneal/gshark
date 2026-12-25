@@ -13,18 +13,13 @@
         </el-form-item>
         <el-form-item>
           <el-button @click="onSubmit" type="primary">查询</el-button>
-        </el-form-item>
-        <el-form-item>
-          <el-popover placement="top" v-model="deleteVisible" width="160">
-            <p>确定要删除吗？</p>
-            <div style="text-align: right; margin: 0">
-              <el-button @click="deleteVisible = false" size="mini" type="text">取消</el-button>
-              <el-button @click="onDelete" size="mini" type="primary">确定</el-button>
-            </div>
-            <template #reference>
-              <el-button icon="el-icon-delete" size="mini" type="danger">批量删除</el-button>
-            </template>
-          </el-popover>
+          <el-button
+            type="danger"
+            :disabled="multipleSelection.length === 0"
+            @click="confirmDelete"
+          >
+            批量删除
+          </el-button>
         </el-form-item>
       </el-form>
     </div>
@@ -63,7 +58,7 @@
               <div class="popover-box">
                 <pre>{{fmtBody(scope.row.body)}}</pre>
               </div>
-              <template #reference><i class="el-icon-view"></i></template>
+              <template #reference><el-link type="primary" :underline="false">查看</el-link></template>
             </el-popover>
 
             <span v-else>无</span>
@@ -77,24 +72,15 @@
               <div class="popover-box">
                 <pre>{{fmtBody(scope.row.resp)}}</pre>
               </div>
-              <template #reference><i class="el-icon-view"></i></template>
+              <template #reference><el-link type="primary" :underline="false">查看</el-link></template>
             </el-popover>
             <span v-else>无</span>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="按钮组">
+      <el-table-column label="操作" width="110">
         <template #default="scope">
-          <el-popover placement="top" v-model="scope.row.visible" width="160">
-            <p>确定要删除吗？</p>
-            <div style="text-align: right; margin: 0">
-              <el-button @click="scope.row.visible = false" size="mini" type="text">取消</el-button>
-              <el-button @click="deleteSysOperationRecord(scope.row)" size="mini" type="primary">确定</el-button>
-            </div>
-            <template #reference>
-              <el-button icon="el-icon-delete" size="mini" type="danger">删除</el-button>
-            </template>
-          </el-popover>
+          <el-button size="small" type="danger" @click="confirmDeleteRow(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -128,7 +114,6 @@ export default {
       listApi: getSysOperationRecordList,
       dialogFormVisible: false,
       type: "",
-      deleteVisible: false,
       multipleSelection: [],
       formData: {
         ip: null,
@@ -152,34 +137,50 @@ export default {
     handleSelectionChange(val) {
       this.multipleSelection = val;
     },
+    confirmDelete() {
+      if (!this.multipleSelection.length) {
+        this.$message({ type: "warning", message: "请选择要删除的数据" });
+        return;
+      }
+      this.$confirm(
+        `确定删除选中的 ${this.multipleSelection.length} 条操作记录吗？`,
+        "批量删除",
+        { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
+      )
+        .then(() => this.onDelete())
+        .catch(() => {});
+    },
+    confirmDeleteRow(row) {
+      this.$confirm("确定要删除这条操作记录吗？", "提示", {
+        confirmButtonText: "确定",
+        cancelButtonText: "取消",
+        type: "warning"
+      })
+        .then(() => this.deleteSysOperationRecord(row))
+        .catch(() => {});
+    },
     async onDelete() {
-      const ids = [];
-      this.multipleSelection &&
-        this.multipleSelection.map(item => {
-          ids.push(item.ID);
-        });
+      const ids = this.multipleSelection.map(item => item.ID);
       const res = await deleteSysOperationRecordByIds({ ids });
       if (res.code == 0) {
         this.$message({
           type: "success",
           message: "删除成功"
         });
-        if (this.tableData.length == ids.length) {
+        if (this.tableData.length == ids.length && this.page > 1) {
           this.page--;
         }
-        this.deleteVisible = false;
         this.getTableData();
       }
     },
     async deleteSysOperationRecord(row) {
-      row.visible = false;
       const res = await deleteSysOperationRecord({ ID: row.ID });
       if (res.code == 0) {
         this.$message({
           type: "success",
           message: "删除成功"
         });
-        if (this.tableData.length == 1) {
+        if (this.tableData.length == 1 && this.page > 1) {
           this.page--;
         }
         this.getTableData();

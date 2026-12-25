@@ -42,7 +42,7 @@
               :key="scope.row.methodFiletr"
               :type="tagTypeFiletr(scope.row.method)"
               effect="dark"
-              size="mini"
+              size="small"
             >{{ methodFiletr(scope.row.method) }}</el-tag>
           </div>
         </template>
