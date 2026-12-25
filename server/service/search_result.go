@@ -46,7 +46,7 @@ type SaveResultStats struct {
 	Failed             int               // Failed to insert
 	ContextFiltered    int               // Rejected by a local rule context expression
 	ValidationFiltered int               // Rejected or deferred by built-in key validation
-	AIFiltered         int               // Rejected by the AI pre-ingest filter, including analysis errors
+	AIFiltered         int               // Rejected by the AI pre-ingest filter
 	Repos              []string          // Unique repos affected
 	Items              []InsertedFinding // Newly inserted findings for rich alerts
 }
@@ -324,16 +324,12 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 		if global.GVA_CONFIG.System.AiAnalysisEnabled {
 			analysis, err := AnalyzeSearchResult(result)
 			if err != nil {
-				// AI filtering is deliberately fail-closed: when enabled, an
-				// unavailable or malformed model response must not turn an
-				// unverified finding into a stored finding.
-				stats.AIFiltered++
-				global.GVA_LOG.Error("AI pre-ingest analysis failed; result rejected",
+				// Fail open on AI provider errors (e.g., quota exhaustion or transient
+				// network failures) so genuine findings are not silently dropped.
+				global.GVA_LOG.Warn("AI pre-ingest analysis failed; allowing result through",
 					zap.String("repo", result.Repo), zap.String("path", result.Path),
 					zap.Error(err))
-				continue
-			}
-			if !analysis.Real {
+			} else if !analysis.Real {
 				stats.AIFiltered++
 				global.GVA_LOG.Info("AI pre-ingest analysis rejected result",
 					zap.String("repo", result.Repo), zap.String("path", result.Path),
