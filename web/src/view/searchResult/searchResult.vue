@@ -373,8 +373,8 @@ import {
   ignoreRepo,
   exportSearchResult,
   draftSearchResultReport,
-  getHackerOneProgramScopes,
-  submitHackerOneReport,
+  getBountyProgramScopes,
+  submitBountyReport,
 } from "@/api/searchResult";
 import { formatDate } from "@/utils/date";
 import infoList from "@/mixins/infoList";
@@ -744,8 +744,8 @@ export default {
       const seq = ++this.scopeRequestSeq;
       this.h1ScopesLoading = true;
       try {
-        const res = await getHackerOneProgramScopes(
-          { handle },
+        const res = await getBountyProgramScopes(
+          { platform: this.reportForm.bountyPlatform || "hackerone", handle },
           { hideErrorMessage: true, donNotShowLoading: silent }
         );
         if (
@@ -818,16 +818,17 @@ export default {
       try {
         const payload = {
           resultId: this.reportForm.resultId,
-          teamHandle,
+          platform: this.reportForm.bountyPlatform || "hackerone",
+          programHandle: teamHandle,
           title,
           vulnerabilityInformation,
           impact,
           severityRating: this.reportForm.severityRating || "medium",
         };
         if (this.reportForm.structuredScopeId) {
-          payload.structuredScopeId = Number(this.reportForm.structuredScopeId);
+          payload.scopeId = Number(this.reportForm.structuredScopeId);
         }
-        const res = await submitHackerOneReport(payload);
+        const res = await submitBountyReport(payload);
         if (res && res.code === 0) {
           const url = res.data?.reportUrl;
           this.$message.success(url ? `提交成功：${url}` : "报告已提交到 HackerOne");

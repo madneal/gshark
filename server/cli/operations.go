@@ -294,6 +294,9 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 			if platform != "" && platform != "hackerone" {
 				return fmt.Errorf("result is bound to platform %q, not hackerone; refusing to submit to HackerOne", draft.BountyPlatform)
 			}
+			if platform == "" {
+				platform = "hackerone"
+			}
 			team := strings.TrimSpace(reportTeam)
 			if team == "" {
 				team = strings.TrimSpace(draft.ProgramHandle)
@@ -316,19 +319,20 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 			}
 			payload := map[string]interface{}{
 				"resultId":                 id,
-				"teamHandle":               team,
+				"platform":                 platform,
+				"programHandle":            team,
 				"title":                    strings.TrimSpace(draft.Title),
 				"vulnerabilityInformation": strings.TrimSpace(draft.VulnerabilityInformation),
 				"impact":                   strings.TrimSpace(draft.Impact),
 				"severityRating":           sev,
 			}
 			if reportScopeID > 0 {
-				payload["structuredScopeId"] = reportScopeID
+				payload["scopeId"] = reportScopeID
 			}
 			if reportWeaknessID > 0 {
 				payload["weaknessId"] = reportWeaknessID
 			}
-			receipt, err := c.Mutate(cmd.Context(), http.MethodPost, "searchResult/submitHackerOneReport", payload)
+			receipt, err := c.Mutate(cmd.Context(), http.MethodPost, "searchResult/submitReport", payload)
 			if err != nil {
 				return err
 			}
@@ -368,17 +372,21 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 	results.AddCommand(exportCommand(prepare))
 }
 
+var (
+	validBountyPlatforms = map[string]bool{
+		"hackerone": true, "bugcrowd": true, "intigriti": true, "src": true, "custom": true,
+	}
+	validReportSeverities = map[string]bool{
+		"none": true, "low": true, "medium": true, "high": true, "critical": true,
+	}
+)
+
 func validateBountyPlatform(raw string) (string, error) {
 	v := strings.ToLower(strings.TrimSpace(raw))
-	if v == "" {
-		return "", nil
-	}
-	switch v {
-	case "hackerone", "bugcrowd", "intigriti", "src", "custom":
+	if v == "" || validBountyPlatforms[v] {
 		return v, nil
-	default:
-		return "", fmt.Errorf("--platform must be one of hackerone, bugcrowd, intigriti, src, custom")
 	}
+	return "", fmt.Errorf("--platform must be one of hackerone, bugcrowd, intigriti, src, custom")
 }
 
 func validateHTTPURL(flagName, raw string) (string, error) {
@@ -395,12 +403,10 @@ func validateHTTPURL(flagName, raw string) (string, error) {
 
 func validateSeverity(raw string) (string, error) {
 	v := strings.ToLower(strings.TrimSpace(raw))
-	switch v {
-	case "none", "low", "medium", "high", "critical":
+	if validReportSeverities[v] {
 		return v, nil
-	default:
-		return "", fmt.Errorf("--severity must be one of none, low, medium, high, critical")
 	}
+	return "", fmt.Errorf("--severity must be one of none, low, medium, high, critical")
 }
 
 func positiveID(s string) (uint64, error) {

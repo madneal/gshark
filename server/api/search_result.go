@@ -80,29 +80,30 @@ func DraftSearchResultReport(c *gin.Context) {
 	response.OkWithData(draft, c)
 }
 
-func GetHackerOneProgramScopes(c *gin.Context) {
+func GetBountyProgramScopes(c *gin.Context) {
+	platform := c.DefaultQuery("platform", "hackerone")
 	handle := c.Query("handle")
-	scopes, err := service.GetHackerOneProgramScopes(c.Request.Context(), handle)
+	scopes, err := service.GetBountyProgramScopes(c.Request.Context(), platform, handle)
 	if err != nil {
-		global.GVA_LOG.Error("GetHackerOneProgramScopes failed", zap.Error(err))
+		global.GVA_LOG.Error("GetBountyProgramScopes failed", zap.Error(err))
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
 	response.OkWithData(gin.H{"scopes": scopes}, c)
 }
 
-func SubmitHackerOneReport(c *gin.Context) {
-	var req request.SubmitHackerOneReportReq
+func SubmitBountyReport(c *gin.Context) {
+	var req request.SubmitBountyReportReq
 	if !bindJSON(c, &req) {
 		return
 	}
-	receipt, err := service.SubmitHackerOneReport(c.Request.Context(), req)
+	receipt, err := service.SubmitBountyReport(c.Request.Context(), req)
 	if err != nil {
-		global.GVA_LOG.Error("SubmitHackerOneReport failed", zap.Error(err))
+		global.GVA_LOG.Error("SubmitBountyReport failed", zap.Error(err))
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	response.OkWithDetailed(receipt, "报告已提交到 HackerOne", c)
+	response.OkWithDetailed(receipt, "报告已提交", c)
 }
 
 func FindSearchResult(c *gin.Context) {

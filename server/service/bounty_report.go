@@ -26,8 +26,6 @@ const (
 )
 
 var (
-	h1URLPattern        = regexp.MustCompile(`(?i)https?://hackerone\.com/([a-z0-9._-]+)(?:/|$|\?|#|\s)`)
-	bugcrowdURLPattern  = regexp.MustCompile(`(?i)(https?://bugcrowd\.com/(?:engagements/)?[a-z0-9._-]+)`)
 	h1RuleNamePattern   = regexp.MustCompile(`(?i)^h1-([a-z0-9._-]+):`)
 	validHandlePattern  = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 	untrustedCloseTagRe = regexp.MustCompile(`(?i)</(untrusted_[a-z_]+)`)
@@ -62,7 +60,7 @@ type BountyReportDraft struct {
 	HackerOneConfigured      bool   `json:"hackerOneConfigured"`
 }
 
-type HackerOneScopeOption struct {
+type BountyScopeOption struct {
 	ID                    int    `json:"id"`
 	AssetIdentifier       string `json:"assetIdentifier"`
 	AssetType             string `json:"assetType"`
@@ -71,12 +69,25 @@ type HackerOneScopeOption struct {
 	MaxSeverity           string `json:"maxSeverity"`
 }
 
-type HackerOneReportReceipt struct {
-	ResultID   uint   `json:"resultId"`
-	ReportID   string `json:"reportId"`
-	ReportURL  string `json:"reportUrl"`
-	TeamHandle string `json:"teamHandle"`
-	Status     int    `json:"status"`
+type BountyReportReceipt struct {
+	ResultID      uint   `json:"resultId"`
+	Platform      string `json:"platform"`
+	ReportID      string `json:"reportId"`
+	ReportURL     string `json:"reportUrl"`
+	ProgramHandle string `json:"programHandle"`
+	Status        int    `json:"status"`
+}
+
+type bountyPlatformProvider struct {
+	getScopes    func(ctx context.Context, handle string) ([]BountyScopeOption, error)
+	submitReport func(ctx context.Context, req request.SubmitBountyReportReq) (*BountyReportReceipt, error)
+}
+
+var bountyProviders = map[string]bountyPlatformProvider{
+	"hackerone": {
+		getScopes:    getHackerOneProgramScopes,
+		submitReport: submitHackerOneReport,
+	},
 }
 
 // EnrichSearchResultsWithBounty populates transient bounty metadata on search
@@ -201,17 +212,71 @@ func hackerOneSubmitURL(handle string) string {
 	return "https://hackerone.com/" + url.PathEscape(handle) + "/reports/new"
 }
 
+func extractURLCandidates(text string) []*url.URL {
+	tokens := strings.FieldsFunc(text, func(r rune) bool {
+		switch r {
+		case ' ', '\t', '\n', '\r', ',', ';', '"', '\'', '`', '(', ')', '[', ']', '{', '}', '<', '>':
+			return true
+		default:
+			return false
+		}
+	})
+	urls := make([]*url.URL, 0)
+	for _, tok := range tokens {
+		tok = strings.TrimRight(tok, ".,;:!?")
+		lower := strings.ToLower(tok)
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			continue
+		}
+		u, err := url.Parse(tok)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		urls = append(urls, u)
+	}
+	return urls
+}
+
 func extractH1HandleFromURL(text string) string {
-	matches := h1URLPattern.FindAllStringSubmatch(text, -1)
-	for _, m := range matches {
-		if len(m) != 2 {
+	for _, u := range extractURLCandidates(text) {
+		if !strings.EqualFold(u.Hostname(), "hackerone.com") {
 			continue
 		}
-		candidate := strings.ToLower(strings.TrimSpace(m[1]))
-		if h1ReservedPaths[candidate] || !isValidProgramHandle(candidate) {
+		path := strings.Trim(u.Path, "/")
+		if path == "" {
 			continue
 		}
-		return candidate
+		seg := strings.ToLower(strings.SplitN(path, "/", 2)[0])
+		if h1ReservedPaths[seg] || !isValidProgramHandle(seg) {
+			continue
+		}
+		return seg
+	}
+	return ""
+}
+
+func extractBugcrowdURL(text string) string {
+	for _, u := range extractURLCandidates(text) {
+		if !strings.EqualFold(u.Hostname(), "bugcrowd.com") {
+			continue
+		}
+		segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(segs) == 0 || segs[0] == "" {
+			continue
+		}
+		var cleanPath string
+		if strings.EqualFold(segs[0], "engagements") {
+			if len(segs) < 2 || !isValidProgramHandle(segs[1]) {
+				continue
+			}
+			cleanPath = "/engagements/" + url.PathEscape(segs[1])
+		} else {
+			if !isValidProgramHandle(segs[0]) {
+				continue
+			}
+			cleanPath = "/" + url.PathEscape(segs[0])
+		}
+		return sanitizeProgramURL("https://bugcrowd.com" + cleanPath)
 	}
 	return ""
 }
@@ -272,13 +337,11 @@ func resolveRuleBountyMeta(rule model.Rule) (platform, handle, programURL string
 	}
 
 	if (platform == "" || platform == "bugcrowd") && programURL == "" {
-		if m := bugcrowdURLPattern.FindStringSubmatch(rule.Desc); len(m) == 2 {
-			if u := sanitizeProgramURL(m[1]); u != "" {
-				if platform == "" {
-					platform = "bugcrowd"
-				}
-				programURL = u
+		if u := extractBugcrowdURL(rule.Desc); u != "" {
+			if platform == "" {
+				platform = "bugcrowd"
 			}
+			programURL = u
 		}
 	}
 
@@ -502,7 +565,34 @@ func hackerOneCredentials() (string, string, error) {
 	return user, token, nil
 }
 
-func GetHackerOneProgramScopes(ctx context.Context, handle string) ([]HackerOneScopeOption, error) {
+func normalizeBountyPlatform(platform string) string {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	if p == "" {
+		return "hackerone"
+	}
+	return p
+}
+
+func GetBountyProgramScopes(ctx context.Context, platform, handle string) ([]BountyScopeOption, error) {
+	p := normalizeBountyPlatform(platform)
+	provider, ok := bountyProviders[p]
+	if !ok {
+		return nil, fmt.Errorf("unsupported bounty platform %q (currently supported: hackerone)", p)
+	}
+	return provider.getScopes(ctx, handle)
+}
+
+func SubmitBountyReport(ctx context.Context, req request.SubmitBountyReportReq) (*BountyReportReceipt, error) {
+	p := normalizeBountyPlatform(req.Platform)
+	provider, ok := bountyProviders[p]
+	if !ok {
+		return nil, fmt.Errorf("unsupported bounty platform %q (currently supported: hackerone)", p)
+	}
+	req.Platform = p
+	return provider.submitReport(ctx, req)
+}
+
+func getHackerOneProgramScopes(ctx context.Context, handle string) ([]BountyScopeOption, error) {
 	handle = strings.TrimSpace(handle)
 	if handle == "" {
 		return nil, errors.New("handle is required")
@@ -515,7 +605,7 @@ func GetHackerOneProgramScopes(ctx context.Context, handle string) ([]HackerOneS
 		return nil, err
 	}
 	nextURL := fmt.Sprintf("%s/programs/%s/structured_scopes?page[size]=100", hackerOneAPIBaseURL, url.PathEscape(handle))
-	options := make([]HackerOneScopeOption, 0)
+	options := make([]BountyScopeOption, 0)
 	for page := 0; page < 5 && nextURL != ""; page++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, nextURL, nil)
 		if err != nil {
@@ -565,7 +655,7 @@ func GetHackerOneProgramScopes(ctx context.Context, handle string) ([]HackerOneS
 			if convErr != nil || idVal <= 0 {
 				continue
 			}
-			options = append(options, HackerOneScopeOption{
+			options = append(options, BountyScopeOption{
 				ID:                    idVal,
 				AssetIdentifier:       strings.TrimSpace(item.Attributes.AssetIdentifier),
 				AssetType:             strings.TrimSpace(item.Attributes.AssetType),
@@ -582,12 +672,12 @@ func GetHackerOneProgramScopes(ctx context.Context, handle string) ([]HackerOneS
 	return options, nil
 }
 
-func SubmitHackerOneReport(ctx context.Context, req request.SubmitHackerOneReportReq) (*HackerOneReportReceipt, error) {
+func submitHackerOneReport(ctx context.Context, req request.SubmitBountyReportReq) (*BountyReportReceipt, error) {
 	user, token, err := hackerOneCredentials()
 	if err != nil {
 		return nil, err
 	}
-	teamHandle := strings.TrimSpace(req.TeamHandle)
+	programHandle := strings.TrimSpace(req.ProgramHandle)
 	title := strings.TrimSpace(req.Title)
 	vulnInfo := strings.TrimSpace(req.VulnerabilityInformation)
 	impact := strings.TrimSpace(req.Impact)
@@ -595,11 +685,11 @@ func SubmitHackerOneReport(ctx context.Context, req request.SubmitHackerOneRepor
 	if severity == "" {
 		severity = "medium"
 	}
-	if teamHandle == "" {
-		return nil, errors.New("teamHandle is required")
+	if programHandle == "" {
+		return nil, errors.New("programHandle is required")
 	}
-	if !isValidProgramHandle(teamHandle) {
-		return nil, errors.New("invalid teamHandle")
+	if !isValidProgramHandle(programHandle) {
+		return nil, errors.New("invalid programHandle")
 	}
 	if title == "" {
 		return nil, errors.New("title is required")
@@ -615,14 +705,14 @@ func SubmitHackerOneReport(ctx context.Context, req request.SubmitHackerOneRepor
 	}
 
 	attributes := map[string]interface{}{
-		"team_handle":               teamHandle,
+		"team_handle":               programHandle,
 		"title":                     title,
 		"vulnerability_information": vulnInfo,
 		"impact":                    impact,
 		"severity_rating":           severity,
 	}
-	if req.StructuredScopeID > 0 {
-		attributes["structured_scope_id"] = req.StructuredScopeID
+	if req.ScopeID > 0 {
+		attributes["structured_scope_id"] = req.ScopeID
 	}
 	if req.WeaknessID > 0 {
 		attributes["weakness_id"] = req.WeaknessID
@@ -692,11 +782,12 @@ func SubmitHackerOneReport(ctx context.Context, req request.SubmitHackerOneRepor
 		}
 	}
 
-	return &HackerOneReportReceipt{
-		ResultID:   req.ResultID,
-		ReportID:   reportID,
-		ReportURL:  reportURL,
-		TeamHandle: teamHandle,
-		Status:     global.ConfirmedStatus,
+	return &BountyReportReceipt{
+		ResultID:      req.ResultID,
+		Platform:      "hackerone",
+		ReportID:      reportID,
+		ReportURL:     reportURL,
+		ProgramHandle: programHandle,
+		Status:        global.ConfirmedStatus,
 	}, nil
 }

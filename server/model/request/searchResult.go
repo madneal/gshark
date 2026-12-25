@@ -22,13 +22,14 @@ type DraftReportReq struct {
 	Evidence string `json:"evidence"`
 }
 
-type SubmitHackerOneReportReq struct {
+type SubmitBountyReportReq struct {
 	ResultID                 uint   `json:"resultId"`
-	TeamHandle               string `json:"teamHandle"`
+	Platform                 string `json:"platform"`
+	ProgramHandle            string `json:"programHandle"`
 	Title                    string `json:"title"`
 	VulnerabilityInformation string `json:"vulnerabilityInformation"`
 	Impact                   string `json:"impact"`
 	SeverityRating           string `json:"severityRating"`
-	StructuredScopeID        int    `json:"structuredScopeId,omitempty"`
+	ScopeID                  int    `json:"scopeId,omitempty"`
 	WeaknessID               int    `json:"weaknessId,omitempty"`
 }

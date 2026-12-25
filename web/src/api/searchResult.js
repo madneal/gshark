@@ -106,18 +106,18 @@ export const exportSearchResult = async (params) => {
      })
  }
 
- export const getHackerOneProgramScopes = (params, config = {}) => {
+ export const getBountyProgramScopes = (params, config = {}) => {
      return service({
-         url: '/searchResult/hackerOneScopes',
+         url: '/searchResult/bountyScopes',
          method: 'get',
          params,
          ...config
      })
  }
 
- export const submitHackerOneReport = (data) => {
+ export const submitBountyReport = (data) => {
      return service({
-         url: '/searchResult/submitHackerOneReport',
+         url: '/searchResult/submitReport',
          method: 'post',
          data
      })
