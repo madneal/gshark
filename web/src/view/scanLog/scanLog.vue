@@ -71,26 +71,10 @@
         </el-form-item>
       </el-form>
       <div class="toolbar-actions">
-        <button
-          type="button"
-          class="live-pill"
-          :class="{ 'is-active': autoRefresh, 'is-syncing': silentRefreshing }"
-          :title="autoRefresh ? '点击暂停自动刷新（每 5 秒静默更新）' : '点击开启自动刷新'"
-          @click="toggleAutoRefresh"
-        >
-          <span class="live-dot" aria-hidden="true" />
-          <span class="live-label">{{ autoRefresh ? "自动刷新 · 5s" : "自动刷新已暂停" }}</span>
-          <span v-if="lastSyncedText" class="live-time">{{ lastSyncedText }}</span>
-        </button>
+        <span>自动刷新</span>
+        <el-switch v-model="autoRefresh" @change="syncTimer" />
         <el-tooltip content="立即刷新" placement="top">
-          <el-button
-            :icon="Refresh"
-            circle
-            size="small"
-            :loading="loading"
-            aria-label="立即刷新"
-            @click="refreshAll({ silent: false })"
-          />
+          <el-button :icon="Refresh" circle :loading="loading" aria-label="立即刷新" @click="refreshAll({ silent: false })" />
         </el-tooltip>
       </div>
     </div>
@@ -178,17 +162,10 @@ export default {
       loading: false,
       silentRefreshing: false,
       autoRefresh: true,
-      lastSyncedAt: null,
       timer: null,
     };
   },
   computed: {
-    lastSyncedText() {
-      if (!this.lastSyncedAt) return "";
-      const d = this.lastSyncedAt;
-      const pad = (n) => String(n).padStart(2, "0");
-      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    },
     providerStates() {
       const logs = new Map((this.overview.logs || []).map((item) => [item.provider, item]));
       return this.providerOrder.map((provider) => logs.get(provider) || {
@@ -265,19 +242,9 @@ export default {
           this.page = listRes.data.page || this.page;
           this.pageSize = listRes.data.pageSize || this.pageSize;
         }
-        if (overviewRes?.code === 0 || listRes?.code === 0) {
-          this.lastSyncedAt = new Date();
-        }
       } finally {
         this.loading = false;
         this.silentRefreshing = false;
-      }
-    },
-    toggleAutoRefresh() {
-      this.autoRefresh = !this.autoRefresh;
-      this.syncTimer();
-      if (this.autoRefresh) {
-        this.refreshAll({ silent: true });
       }
     },
     applyFilters() {
@@ -464,67 +431,6 @@ export default {
 .toolbar-actions {
   color: var(--el-text-color-secondary);
   font-size: 13px;
-}
-
-.live-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 999px;
-  background: var(--el-bg-color-overlay);
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
-}
-
-.live-pill:hover {
-  border-color: var(--el-color-primary);
-  color: var(--el-text-color-primary);
-}
-
-.live-pill.is-active {
-  border-color: color-mix(in srgb, var(--el-color-success) 45%, var(--el-border-color));
-  color: var(--el-text-color-primary);
-}
-
-.live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--el-text-color-placeholder);
-  flex-shrink: 0;
-}
-
-.live-pill.is-active .live-dot {
-  background: var(--el-color-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--el-color-success) 22%, transparent);
-}
-
-.live-pill.is-syncing .live-dot {
-  animation: live-pulse 1s ease-in-out infinite;
-}
-
-.live-time {
-  padding-left: 6px;
-  border-left: 1px solid var(--el-border-color-lighter);
-  color: var(--el-text-color-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-@keyframes live-pulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.82);
-  }
 }
 
 .cycle-id {
