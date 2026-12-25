@@ -331,7 +331,7 @@
         </el-form-item>
         <el-form-item label="报告正文" required>
           <el-input
-            v-model="reportForm.vulnerabilityInformation"
+            v-model="reportForm.body"
             type="textarea"
             :rows="10"
             placeholder="Markdown 报告正文"
@@ -427,7 +427,7 @@ export default {
         severityRating: "high",
         suggestedWeakness: "",
         title: "",
-        vulnerabilityInformation: "",
+        body: "",
         impact: "",
         aiNote: "",
       },
@@ -659,7 +659,7 @@ export default {
         severityRating: row.validationStatus === "valid" ? "high" : "medium",
         suggestedWeakness: "CWE-798: Use of Hard-coded Credentials",
         title: "",
-        vulnerabilityInformation: "",
+        body: "",
         impact: "",
         aiNote: "",
       };
@@ -721,7 +721,7 @@ export default {
             }
           }
           this.reportForm.title = d.title || "";
-          this.reportForm.vulnerabilityInformation = d.vulnerabilityInformation || "";
+          this.reportForm.body = d.body || "";
           this.reportForm.impact = d.impact || "";
           this.reportForm.suggestedWeakness = d.suggestedWeakness || "";
           this.reportForm.aiNote = d.aiNote || (d.aiGenerated ? "已由 AI 生成报告草稿，提交前请复核。" : "");
@@ -783,7 +783,7 @@ export default {
       const markdown = [
         `# ${this.reportForm.title}`,
         "",
-        this.reportForm.vulnerabilityInformation,
+        this.reportForm.body,
         "",
         "### Impact",
         this.reportForm.impact,
@@ -808,9 +808,9 @@ export default {
     async submitToHackerOne() {
       const teamHandle = (this.reportForm.teamHandle || "").trim();
       const title = (this.reportForm.title || "").trim();
-      const vulnerabilityInformation = (this.reportForm.vulnerabilityInformation || "").trim();
+      const body = (this.reportForm.body || "").trim();
       const impact = (this.reportForm.impact || "").trim();
-      if (!teamHandle || !title || !vulnerabilityInformation || !impact) {
+      if (!teamHandle || !title || !body || !impact) {
         this.$message.warning("请填写 HackerOne Handle、报告标题、正文和安全影响");
         return;
       }
@@ -821,7 +821,7 @@ export default {
           platform: this.reportForm.bountyPlatform || "hackerone",
           programHandle: teamHandle,
           title,
-          vulnerabilityInformation,
+          body,
           impact,
           severityRating: this.reportForm.severityRating || "medium",
         };

@@ -119,22 +119,6 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 						return fmt.Errorf("--class must be extension, keyword, or repo")
 					}
 				}
-				if spec.group == "rules" {
-					if v, ok := payload["bountyPlatform"]; ok {
-						normalized, err := validateBountyPlatform(fmt.Sprint(v))
-						if err != nil {
-							return err
-						}
-						payload["bountyPlatform"] = normalized
-					}
-					if v, ok := payload["programUrl"]; ok {
-						normalized, err := validateHTTPURL("--program-url", fmt.Sprint(v))
-						if err != nil {
-							return err
-						}
-						payload["programUrl"] = normalized
-					}
-				}
 				var id uint64
 				if action == "update" {
 					var err error
@@ -214,8 +198,6 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 		reportScopeID    int
 		reportWeaknessID int
 		reportSubmit     bool
-		reportYes        bool
-		reportForce      bool
 	)
 	reportCmd := &cobra.Command{
 		Use:   "report ID",
@@ -227,20 +209,12 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 				return err
 			}
 			if !reportSubmit {
-				for _, flag := range []string{"team", "severity", "scope-id", "weakness-id", "yes", "force"} {
+				for _, flag := range []string{"team", "severity", "scope-id", "weakness-id"} {
 					if cmd.Flags().Changed(flag) {
 						return fmt.Errorf("--%s can only be used with --submit", flag)
 					}
 				}
 			} else {
-				if !reportYes {
-					return fmt.Errorf("--submit requires --yes to confirm posting directly to HackerOne")
-				}
-				if cmd.Flags().Changed("severity") {
-					if _, err := validateSeverity(reportSeverity); err != nil {
-						return err
-					}
-				}
 				if reportScopeID < 0 {
 					return fmt.Errorf("--scope-id must be a non-negative integer")
 				}
@@ -251,23 +225,6 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 			c, err := prepare(cmd)
 			if err != nil {
 				return err
-			}
-			if reportSubmit && !reportForce {
-				existingRaw, err := c.Get(cmd.Context(), "searchResult/findSearchResult", url.Values{"ID": {args[0]}})
-				if err != nil {
-					return err
-				}
-				var existing struct {
-					SearchResult struct {
-						ReportURL string `json:"reportUrl"`
-					} `json:"searchResult"`
-				}
-				if err := json.Unmarshal(existingRaw, &existing); err != nil {
-					return err
-				}
-				if existingURL := strings.TrimSpace(existing.SearchResult.ReportURL); existingURL != "" {
-					return fmt.Errorf("result %d already has reportUrl %s; pass --force to submit again", id, existingURL)
-				}
 			}
 			draftRaw, err := c.Mutate(cmd.Context(), http.MethodPost, "searchResult/draftReport", map[string]interface{}{
 				"resultId": id,
@@ -280,12 +237,12 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 				return emit(cmd, draftRaw)
 			}
 			var draft struct {
-				BountyPlatform           string `json:"bountyPlatform"`
-				ProgramHandle            string `json:"programHandle"`
-				Title                    string `json:"title"`
-				VulnerabilityInformation string `json:"vulnerabilityInformation"`
-				Impact                   string `json:"impact"`
-				SeverityRating           string `json:"severityRating"`
+				BountyPlatform string `json:"bountyPlatform"`
+				ProgramHandle  string `json:"programHandle"`
+				Title          string `json:"title"`
+				Body           string `json:"body"`
+				Impact         string `json:"impact"`
+				SeverityRating string `json:"severityRating"`
 			}
 			if err := json.Unmarshal(draftRaw, &draft); err != nil {
 				return err
@@ -311,20 +268,17 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 			if sev == "" {
 				sev = "medium"
 			}
-			if _, err := validateSeverity(sev); err != nil {
-				return err
-			}
-			if strings.TrimSpace(draft.Title) == "" || strings.TrimSpace(draft.VulnerabilityInformation) == "" || strings.TrimSpace(draft.Impact) == "" {
-				return fmt.Errorf("draft is missing required title, vulnerabilityInformation, or impact")
+			if strings.TrimSpace(draft.Title) == "" || strings.TrimSpace(draft.Body) == "" || strings.TrimSpace(draft.Impact) == "" {
+				return fmt.Errorf("draft is missing required title, body, or impact")
 			}
 			payload := map[string]interface{}{
-				"resultId":                 id,
-				"platform":                 platform,
-				"programHandle":            team,
-				"title":                    strings.TrimSpace(draft.Title),
-				"vulnerabilityInformation": strings.TrimSpace(draft.VulnerabilityInformation),
-				"impact":                   strings.TrimSpace(draft.Impact),
-				"severityRating":           sev,
+				"resultId":       id,
+				"platform":       platform,
+				"programHandle":  team,
+				"title":          strings.TrimSpace(draft.Title),
+				"body":           strings.TrimSpace(draft.Body),
+				"impact":         strings.TrimSpace(draft.Impact),
+				"severityRating": sev,
 			}
 			if reportScopeID > 0 {
 				payload["scopeId"] = reportScopeID
@@ -344,9 +298,7 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 	reportCmd.Flags().StringVar(&reportSeverity, "severity", "", "Override severity (none, low, medium, high, critical)")
 	reportCmd.Flags().IntVar(&reportScopeID, "scope-id", 0, "Optional HackerOne structured_scope_id")
 	reportCmd.Flags().IntVar(&reportWeaknessID, "weakness-id", 0, "Optional HackerOne weakness_id")
-	reportCmd.Flags().BoolVar(&reportSubmit, "submit", false, "Submit the drafted report directly to HackerOne (requires --yes)")
-	reportCmd.Flags().BoolVar(&reportYes, "yes", false, "Confirm direct submission to HackerOne when using --submit")
-	reportCmd.Flags().BoolVar(&reportForce, "force", false, "Allow submitting even if the result already has a reportUrl")
+	reportCmd.Flags().BoolVar(&reportSubmit, "submit", false, "Submit the drafted report directly to HackerOne")
 	results.AddCommand(reportCmd)
 	for _, action := range []string{"enable", "disable"} {
 		findGroup(root, "rules").AddCommand(&cobra.Command{Use: action + " ID", Short: strings.Title(action) + " a rule", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
@@ -370,43 +322,6 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 		}})
 	}
 	results.AddCommand(exportCommand(prepare))
-}
-
-var (
-	validBountyPlatforms = map[string]bool{
-		"hackerone": true, "bugcrowd": true, "intigriti": true, "src": true, "custom": true,
-	}
-	validReportSeverities = map[string]bool{
-		"none": true, "low": true, "medium": true, "high": true, "critical": true,
-	}
-)
-
-func validateBountyPlatform(raw string) (string, error) {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	if v == "" || validBountyPlatforms[v] {
-		return v, nil
-	}
-	return "", fmt.Errorf("--platform must be one of hackerone, bugcrowd, intigriti, src, custom")
-}
-
-func validateHTTPURL(flagName, raw string) (string, error) {
-	v := strings.TrimSpace(raw)
-	if v == "" {
-		return "", nil
-	}
-	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("%s must be a valid http or https URL", flagName)
-	}
-	return v, nil
-}
-
-func validateSeverity(raw string) (string, error) {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	if validReportSeverities[v] {
-		return v, nil
-	}
-	return "", fmt.Errorf("--severity must be one of none, low, medium, high, critical")
 }
 
 func positiveID(s string) (uint64, error) {

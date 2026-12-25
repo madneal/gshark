@@ -23,13 +23,13 @@ type DraftReportReq struct {
 }
 
 type SubmitBountyReportReq struct {
-	ResultID                 uint   `json:"resultId"`
-	Platform                 string `json:"platform"`
-	ProgramHandle            string `json:"programHandle"`
-	Title                    string `json:"title"`
-	VulnerabilityInformation string `json:"vulnerabilityInformation"`
-	Impact                   string `json:"impact"`
-	SeverityRating           string `json:"severityRating"`
-	ScopeID                  int    `json:"scopeId,omitempty"`
-	WeaknessID               int    `json:"weaknessId,omitempty"`
+	ResultID       uint   `json:"resultId"`
+	Platform       string `json:"platform"`
+	ProgramHandle  string `json:"programHandle"`
+	Title          string `json:"title"`
+	Body           string `json:"body"`
+	Impact         string `json:"impact"`
+	SeverityRating string `json:"severityRating"`
+	ScopeID        int    `json:"scopeId,omitempty"`
+	WeaknessID     int    `json:"weaknessId,omitempty"`
 }
