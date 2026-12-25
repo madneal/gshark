@@ -77,9 +77,15 @@
       <el-table-column label="ID" prop="ID" width="50" />
       <el-table-column label="文件" width="180">
         <template #default="scope">
-          <a :href="scope.row.url" target="_blank" rel="noopener noreferrer">
+          <a
+            v-if="safeHttpUrl(scope.row.url)"
+            :href="safeHttpUrl(scope.row.url)"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {{ scope.row.repo + "/" + scope.row.path }}
           </a>
+          <span v-else>{{ scope.row.repo + "/" + scope.row.path }}</span>
         </template>
       </el-table-column>
       <el-table-column label="匹配内容" prop="matches" min-width="320">
@@ -107,6 +113,39 @@
           <span v-else class="muted-text">--</span>
         </template>
       </el-table-column>
+      <el-table-column label="众测 / 报告" width="150">
+        <template #default="scope">
+          <div class="program-badge-cell">
+            <el-link
+              v-if="safeHttpUrl(scope.row.reportUrl)"
+              :href="safeHttpUrl(scope.row.reportUrl)"
+              type="success"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              已提交报告
+            </el-link>
+            <span v-else-if="scope.row.reportUrl" class="verified-detail">已提交报告</span>
+            <template v-else-if="scope.row.programUrl || scope.row.programHandle">
+              <el-tag v-if="scope.row.bountyPlatform" size="small" effect="plain">
+                {{ scope.row.bountyPlatform }}
+              </el-tag>
+              <el-link
+                v-if="safeHttpUrl(scope.row.programUrl)"
+                :href="safeHttpUrl(scope.row.programUrl)"
+                type="primary"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="verified-detail"
+              >
+                {{ scope.row.programHandle || "提交页" }}
+              </el-link>
+              <span v-else class="verified-detail">{{ scope.row.programHandle || scope.row.programUrl }}</span>
+            </template>
+            <span v-else class="muted-text">--</span>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="关键词" prop="keyword" width="100" show-overflow-tooltip />
       <el-table-column label="日期" width="100">
         <template #default="scope">{{ formatDate(scope.row.CreatedAt) }}</template>
@@ -118,8 +157,16 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="245">
+      <el-table-column label="操作" width="320">
         <template #default="scope">
+          <el-button
+            size="small"
+            type="success"
+            plain
+            @click="openReportDialog(scope.row)"
+          >
+            提交报告
+          </el-button>
           <el-button
             size="small"
             type="primary"
@@ -157,6 +204,169 @@
       @size-change="handleSizeChange"
       layout="total, sizes, prev, pager, next, jumper"
     />
+
+    <el-dialog
+      v-model="reportDialogVisible"
+      title="快速提交众测报告"
+      width="740px"
+      :close-on-click-modal="false"
+      @close="onReportDialogClose"
+    >
+      <el-alert
+        v-if="reportTarget && reportTarget.reportUrl"
+        type="warning"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 12px"
+      >
+        <template #title>
+          该结果已提交过报告：
+          <el-link
+            v-if="safeHttpUrl(reportTarget.reportUrl)"
+            :href="safeHttpUrl(reportTarget.reportUrl)"
+            type="warning"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {{ reportTarget.reportUrl }}
+          </el-link>
+          <span v-else>{{ reportTarget.reportUrl }}</span>
+          ，重复提交前请确认。
+        </template>
+      </el-alert>
+      <el-alert
+        v-if="reportForm.aiNote"
+        :title="reportForm.aiNote"
+        type="info"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 12px"
+      />
+      <el-form :model="reportForm" label-width="110px">
+        <el-form-item label="命中文件">
+          <el-link
+            v-if="reportTarget && safeHttpUrl(reportTarget.url)"
+            :href="safeHttpUrl(reportTarget.url)"
+            type="primary"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {{ reportTarget.repo }}/{{ reportTarget.path }}
+          </el-link>
+          <span v-else-if="reportTarget">
+            {{ reportTarget.repo }}/{{ reportTarget.path }}
+          </span>
+        </el-form-item>
+        <el-form-item label="验证证据">
+          <div class="report-evidence-row">
+            <el-input
+              v-model="reportEvidence"
+              placeholder="可选：补充验证结果（如 HTTP 200、lptag、返回账号信息等）后重新生成草稿"
+            />
+            <el-button :loading="reportDrafting" @click="generateReportDraft(false)">
+              AI 生成草稿
+            </el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="众测平台 / Handle">
+          <div class="report-inline-row">
+            <el-input
+              v-model="reportForm.teamHandle"
+              placeholder="HackerOne Handle（如 coupang）"
+              style="width: 220px"
+              @input="onTeamHandleChange"
+            />
+            <el-input
+              v-model="reportForm.programUrl"
+              placeholder="众测提交页链接（通用平台跳转用）"
+              style="flex: 1"
+            />
+          </div>
+        </el-form-item>
+        <el-form-item v-if="isHackerOnePlatform" label="H1 资产 Scope">
+          <div class="report-scope-col">
+            <div class="report-inline-row">
+              <el-select
+                v-model="reportForm.structuredScopeId"
+                clearable
+                filterable
+                placeholder="可选：从 HackerOne 拉取 In-Scope 资产"
+                style="flex: 1"
+              >
+                <el-option
+                  v-for="scopeItem in h1Scopes"
+                  :key="scopeItem.id"
+                  :label="`${scopeItem.assetIdentifier} (${scopeItem.assetType}${scopeItem.eligibleForBounty ? ' · 赏金' : ''})`"
+                  :value="scopeItem.id"
+                />
+              </el-select>
+              <el-button :loading="h1ScopesLoading" @click="loadH1Scopes(false)">
+                拉取 Scope
+              </el-button>
+            </div>
+            <div v-if="hackerOneConfigured === false" class="h1-scope-tip">
+              未配置 HackerOne API 凭证，可先复制草稿手动提交，或在服务端配置后再拉取 Scope / 直交。
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="严重程度 / CWE">
+          <div class="report-inline-row">
+            <el-select v-model="reportForm.severityRating" style="width: 160px">
+              <el-option label="Critical" value="critical" />
+              <el-option label="High" value="high" />
+              <el-option label="Medium" value="medium" />
+              <el-option label="Low" value="low" />
+              <el-option label="None" value="none" />
+            </el-select>
+            <el-input
+              v-model="reportForm.suggestedWeakness"
+              placeholder="建议 Weakness / CWE"
+              readonly
+              style="flex: 1"
+            />
+          </div>
+        </el-form-item>
+        <el-form-item label="报告标题" required>
+          <el-input v-model="reportForm.title" placeholder="Report title" />
+        </el-form-item>
+        <el-form-item label="报告正文" required>
+          <el-input
+            v-model="reportForm.body"
+            type="textarea"
+            :rows="10"
+            placeholder="Markdown 报告正文"
+          />
+        </el-form-item>
+        <el-form-item label="安全影响" required>
+          <el-input
+            v-model="reportForm.impact"
+            type="textarea"
+            :rows="3"
+            placeholder="Impact"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <div class="report-dialog-footer">
+          <el-button @click="reportDialogVisible = false">取消</el-button>
+          <el-button
+            :type="isHackerOnePlatform ? 'default' : 'primary'"
+            @click="copyAndOpenProgram"
+          >
+            复制草稿并打开提交页
+          </el-button>
+          <el-button
+            v-if="isHackerOnePlatform"
+            type="primary"
+            :loading="reportSubmitting"
+            :disabled="reportDrafting || !(reportForm.teamHandle || '').trim() || !(reportForm.impact || '').trim()"
+            @click="submitToHackerOne"
+          >
+            直交到 HackerOne
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -166,6 +376,9 @@ import {
   updateSearchResultStatusByIds,
   ignoreRepo,
   exportSearchResult,
+  draftSearchResultReport,
+  getBountyProgramScopes,
+  submitBountyReport,
 } from "@/api/searchResult";
 import { formatDate } from "@/utils/date";
 import infoList from "@/mixins/infoList";
@@ -199,15 +412,54 @@ export default {
         url: "",
         status: 0,
       },
+      reportDialogVisible: false,
+      reportTarget: null,
+      reportEvidence: "",
+      reportDrafting: false,
+      reportSubmitting: false,
+      h1ScopesLoading: false,
+      h1Scopes: [],
+      hackerOneConfigured: null,
+      draftRequestSeq: 0,
+      scopeRequestSeq: 0,
+      reportForm: {
+        resultId: 0,
+        bountyPlatform: "",
+        teamHandle: "",
+        programUrl: "",
+        structuredScopeId: null,
+        severityRating: "high",
+        suggestedWeakness: "",
+        title: "",
+        body: "",
+        impact: "",
+        aiNote: "",
+      },
     };
   },
   computed: {
     hasSelection() {
       return this.multipleSelection.length > 0;
     },
+    isHackerOnePlatform() {
+      return !this.reportForm.bountyPlatform || this.reportForm.bountyPlatform === "hackerone";
+    },
   },
   methods: {
     formatDate,
+    safeHttpUrl(rawUrl) {
+      const value = String(rawUrl || "").trim();
+      if (!value) return "";
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          return parsed.href;
+        }
+      } catch (e) {
+        return "";
+      }
+      return "";
+    },
     // Backend treats Status < 0 as "no status filter". Null/empty from clearable
     // would otherwise omit the param and bind to Go's zero value (0 = 未处理).
     normalizeSearchInfo() {
@@ -384,6 +636,216 @@ export default {
         })
         .catch(() => {});
     },
+    onReportDialogClose() {
+      this.draftRequestSeq += 1;
+      this.scopeRequestSeq += 1;
+      this.reportDrafting = false;
+      this.h1ScopesLoading = false;
+    },
+    onTeamHandleChange() {
+      this.scopeRequestSeq += 1;
+      this.h1ScopesLoading = false;
+      this.h1Scopes = [];
+      this.reportForm.structuredScopeId = null;
+    },
+    async openReportDialog(row) {
+      this.draftRequestSeq += 1;
+      this.scopeRequestSeq += 1;
+      this.reportDrafting = false;
+      this.h1ScopesLoading = false;
+      this.reportTarget = row;
+      this.reportEvidence = "";
+      this.h1Scopes = [];
+      this.hackerOneConfigured = null;
+      this.reportForm = {
+        resultId: row.ID,
+        bountyPlatform: row.bountyPlatform || "",
+        teamHandle: row.programHandle || "",
+        programUrl: row.programUrl || "",
+        structuredScopeId: null,
+        severityRating: row.validationStatus === "valid" ? "high" : "medium",
+        suggestedWeakness: "CWE-798: Use of Hard-coded Credentials",
+        title: "",
+        body: "",
+        impact: "",
+        aiNote: "",
+      };
+      this.reportDialogVisible = true;
+      const targetResultId = row.ID;
+      const draftOk = await this.generateReportDraft(true);
+      if (
+        !draftOk ||
+        !this.reportDialogVisible ||
+        this.reportForm.resultId !== targetResultId
+      ) {
+        return;
+      }
+      if (
+        this.hackerOneConfigured &&
+        this.reportForm.bountyPlatform === "hackerone" &&
+        (this.reportForm.teamHandle || "").trim()
+      ) {
+        this.loadH1Scopes(true);
+      }
+    },
+    async generateReportDraft(isInitial = false) {
+      if (!this.reportTarget) return false;
+      const targetId = this.reportTarget.ID;
+      const seq = ++this.draftRequestSeq;
+      this.reportDrafting = true;
+      try {
+        const res = await draftSearchResultReport({
+          resultId: targetId,
+          evidence: this.reportEvidence,
+        });
+        if (
+          seq !== this.draftRequestSeq ||
+          !this.reportDialogVisible ||
+          this.reportForm.resultId !== targetId
+        ) {
+          return false;
+        }
+        if (res && res.code === 0 && res.data) {
+          const d = res.data;
+          this.hackerOneConfigured = Boolean(d.hackerOneConfigured);
+          if (isInitial) {
+            this.reportForm.bountyPlatform = d.bountyPlatform || this.reportForm.bountyPlatform;
+            this.reportForm.teamHandle = d.programHandle || this.reportForm.teamHandle;
+            this.reportForm.programUrl = d.programUrl || this.reportForm.programUrl;
+            this.reportForm.severityRating = d.severityRating || this.reportForm.severityRating || "medium";
+          } else {
+            if (!this.reportForm.bountyPlatform && d.bountyPlatform) {
+              this.reportForm.bountyPlatform = d.bountyPlatform;
+            }
+            if (!(this.reportForm.teamHandle || "").trim() && d.programHandle) {
+              this.reportForm.teamHandle = d.programHandle;
+            }
+            if (!(this.reportForm.programUrl || "").trim() && d.programUrl) {
+              this.reportForm.programUrl = d.programUrl;
+            }
+            if (!this.reportForm.severityRating && d.severityRating) {
+              this.reportForm.severityRating = d.severityRating;
+            }
+          }
+          this.reportForm.title = d.title || "";
+          this.reportForm.body = d.body || "";
+          this.reportForm.impact = d.impact || "";
+          this.reportForm.suggestedWeakness = d.suggestedWeakness || "";
+          this.reportForm.aiNote = d.aiNote || (d.aiGenerated ? "已由 AI 生成报告草稿，提交前请复核。" : "");
+          return true;
+        }
+        return false;
+      } finally {
+        if (seq === this.draftRequestSeq) {
+          this.reportDrafting = false;
+        }
+      }
+    },
+    async loadH1Scopes(silent = false) {
+      const handle = (this.reportForm.teamHandle || "").trim();
+      if (!handle) {
+        if (!silent) this.$message.warning("请先填写 HackerOne Handle");
+        return;
+      }
+      const targetId = this.reportForm.resultId;
+      const seq = ++this.scopeRequestSeq;
+      this.h1ScopesLoading = true;
+      try {
+        const res = await getBountyProgramScopes(
+          { platform: this.reportForm.bountyPlatform || "hackerone", handle },
+          { hideErrorMessage: true, donNotShowLoading: silent }
+        );
+        if (
+          seq !== this.scopeRequestSeq ||
+          !this.reportDialogVisible ||
+          this.reportForm.resultId !== targetId ||
+          (this.reportForm.teamHandle || "").trim() !== handle
+        ) {
+          return;
+        }
+        if (res && res.code === 0) {
+          this.h1Scopes = res.data?.scopes || [];
+          if (!silent && this.h1Scopes.length === 0) {
+            this.$message.info("未获取到可提交的 Scope 资产");
+          }
+        } else if (!silent) {
+          const msg =
+            res?.msg ||
+            res?.response?.data?.msg ||
+            res?.message ||
+            "拉取 HackerOne Scope 失败";
+          this.$message.error(msg);
+        }
+      } catch (e) {
+        if (seq === this.scopeRequestSeq && !silent) {
+          this.$message.error(e?.message || "拉取 HackerOne Scope 失败");
+        }
+      } finally {
+        if (seq === this.scopeRequestSeq) {
+          this.h1ScopesLoading = false;
+        }
+      }
+    },
+    async copyAndOpenProgram() {
+      const markdown = [
+        `# ${this.reportForm.title}`,
+        "",
+        this.reportForm.body,
+        "",
+        "### Impact",
+        this.reportForm.impact,
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(markdown);
+        this.$message.success("报告草稿已复制到剪贴板");
+      } catch (e) {
+        this.$message.warning("剪贴板复制失败，请手动复制正文");
+      }
+      const handle = (this.reportForm.teamHandle || "").trim();
+      const rawTargetUrl =
+        (this.reportForm.programUrl || "").trim() ||
+        (handle ? `https://hackerone.com/${encodeURIComponent(handle)}/reports/new` : "");
+      const targetUrl = this.safeHttpUrl(rawTargetUrl);
+      if (targetUrl) {
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+      } else if (rawTargetUrl) {
+        this.$message.warning("提交页链接协议不合法，仅支持 http/https");
+      }
+    },
+    async submitToHackerOne() {
+      const teamHandle = (this.reportForm.teamHandle || "").trim();
+      const title = (this.reportForm.title || "").trim();
+      const body = (this.reportForm.body || "").trim();
+      const impact = (this.reportForm.impact || "").trim();
+      if (!teamHandle || !title || !body || !impact) {
+        this.$message.warning("请填写 HackerOne Handle、报告标题、正文和安全影响");
+        return;
+      }
+      this.reportSubmitting = true;
+      try {
+        const payload = {
+          resultId: this.reportForm.resultId,
+          platform: this.reportForm.bountyPlatform || "hackerone",
+          programHandle: teamHandle,
+          title,
+          body,
+          impact,
+          severityRating: this.reportForm.severityRating || "medium",
+        };
+        if (this.reportForm.structuredScopeId) {
+          payload.scopeId = Number(this.reportForm.structuredScopeId);
+        }
+        const res = await submitBountyReport(payload);
+        if (res && res.code === 0) {
+          const url = res.data?.reportUrl;
+          this.$message.success(url ? `提交成功：${url}` : "报告已提交到 HackerOne");
+          this.reportDialogVisible = false;
+          await this.getTableData();
+        }
+      } finally {
+        this.reportSubmitting = false;
+      }
+    },
   },
   async created() {
     await this.getTableData();
@@ -463,6 +925,33 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.report-evidence-row,
+.report-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.report-scope-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.h1-scope-tip {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary, #909399);
+}
+
+.report-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>
 

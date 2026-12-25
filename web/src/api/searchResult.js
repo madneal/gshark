@@ -97,3 +97,28 @@ export const exportSearchResult = async (params) => {
          data
      })
  }
+
+ export const draftSearchResultReport = (data) => {
+     return service({
+         url: '/searchResult/draftReport',
+         method: 'post',
+         data
+     })
+ }
+
+ export const getBountyProgramScopes = (params, config = {}) => {
+     return service({
+         url: '/searchResult/bountyScopes',
+         method: 'get',
+         params,
+         ...config
+     })
+ }
+
+ export const submitBountyReport = (data) => {
+     return service({
+         url: '/searchResult/submitReport',
+         method: 'post',
+         data
+     })
+ }
