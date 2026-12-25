@@ -13,21 +13,14 @@
         </el-form-item>    
         <el-form-item>
           <el-button @click="onSubmit" type="primary">查询</el-button>
-        </el-form-item>
-        <el-form-item>
           <el-button @click="openDialog" type="primary">新增子域名</el-button>
-        </el-form-item>
-        <el-form-item>
-          <el-popover placement="top" v-model="deleteVisible" width="160">
-            <p>确定要删除吗？</p>
-              <div style="text-align: right; margin: 0">
-                <el-button @click="deleteVisible = false" size="mini" type="text">取消</el-button>
-                <el-button @click="onDelete" size="mini" type="primary">确定</el-button>
-              </div>
-            <template #reference>
-              <el-button icon="el-icon-delete" size="mini" type="danger">批量删除</el-button>
-            </template>
-          </el-popover>
+          <el-button
+            type="danger"
+            :disabled="multipleSelection.length === 0"
+            @click="confirmDelete"
+          >
+            批量删除
+          </el-button>
         </el-form-item>
       </el-form>
     </div>
@@ -51,10 +44,10 @@
     
     <el-table-column label="状态" prop="status" width="120"></el-table-column> 
     
-      <el-table-column label="按钮组">
+      <el-table-column label="操作" width="160">
         <template #default="scope">
-          <el-button class="table-button" @click="updateSubdomain(scope.row)" size="small" type="primary" icon="el-icon-edit">变更</el-button>
-          <el-button type="danger" icon="el-icon-delete" size="mini" @click="deleteRow(scope.row)">删除</el-button>
+          <el-button class="table-button" @click="updateSubdomain(scope.row)" size="small" type="primary">变更</el-button>
+          <el-button type="danger" size="small" @click="deleteRow(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -112,7 +105,6 @@ export default {
       listApi: getSubdomainList,
       dialogFormVisible: false,
       type: "",
-      deleteVisible: false,
       multipleSelection: [],formData: {
             subdomain:"",
             domain:"",
@@ -140,29 +132,33 @@ export default {
            this.deleteSubdomain(row);
         }).catch(() => {});
       },
-      async onDelete() {
-        const ids = []
-        if(this.multipleSelection.length == 0){
+      confirmDelete() {
+        if (!this.multipleSelection.length) {
           this.$message({
             type: 'warning',
             message: '请选择要删除的数据'
           })
           return
         }
-        this.multipleSelection &&
-          this.multipleSelection.map(item => {
-            ids.push(item.ID)
-          })
+        this.$confirm(`确定删除选中的 ${this.multipleSelection.length} 条数据吗？`, '批量删除', {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          type: 'warning'
+        }).then(() => {
+          this.onDelete()
+        }).catch(() => {})
+      },
+      async onDelete() {
+        const ids = this.multipleSelection.map(item => item.ID)
         const res = await deleteSubdomainByIds({ ids })
         if (res.code == 0) {
           this.$message({
             type: 'success',
             message: '删除成功'
           })
-          if (this.tableData.length == ids.length) {
+          if (this.tableData.length == ids.length && this.page > 1) {
               this.page--;
           }
-          this.deleteVisible = false
           this.getTableData()
         }
       },

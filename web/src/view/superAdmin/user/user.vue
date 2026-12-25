@@ -28,16 +28,7 @@
       </el-table-column>
       <el-table-column label="操作" min-width="150">
         <template #default="scope">
-          <el-popover placement="top" width="160" v-model="scope.row.visible">
-            <p>确定要删除此用户吗</p>
-            <div style="text-align: right; margin: 0">
-              <el-button size="mini" type="text" @click="scope.row.visible = false">取消</el-button>
-              <el-button type="primary" size="mini" @click="deleteUser(scope.row)">确定</el-button>
-            </div>
-            <template #reference>
-              <el-button type="danger" icon="el-icon-delete" size="small">删除</el-button>
-            </template>
-          </el-popover>
+          <el-button type="danger" size="small" @click="confirmDeleteUser(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -170,11 +161,19 @@ export default {
           }
         });
     },
+    confirmDeleteUser(row) {
+      this.$confirm("确定要删除此用户吗？", "提示", {
+        confirmButtonText: "确定",
+        cancelButtonText: "取消",
+        type: "warning"
+      })
+        .then(() => this.deleteUser(row))
+        .catch(() => {});
+    },
     async deleteUser(row) {
       const res = await deleteUser({ id: row.ID });
       if (res.code == 0) {
         this.getTableData();
-        row.visible = false;
       }
     },
     async enterAddUserDialog() {

@@ -32,19 +32,16 @@
             @click="addMenu(scope.row.ID)"
             size="small"
             type="primary"
-            icon="el-icon-edit"
           >添加子菜单</el-button>
           <el-button
             @click="editMenu(scope.row.ID)"
             size="small"
             type="primary"
-            icon="el-icon-edit"
           >编辑</el-button>
           <el-button
             @click="deleteMenu(scope.row.ID)"
             size="small"
             type="danger"
-            icon="el-icon-delete"
           >删除</el-button>
         </template>
       </el-table-column>
@@ -99,7 +96,7 @@
         </el-form-item>
         <el-form-item label="文件路径" prop="component" style="width:60%">
           <el-input autocomplete="off" v-model="form.component"></el-input>
-          <span style="font-size:12px;margin-right:12px;">如果菜单包含子菜单，请创建router-view二级路由页面或者</span><el-button size="mini" @click="form.component = 'view/routerHolder.vue'">点我设置</el-button>
+          <span style="font-size:12px;margin-right:12px;">如果菜单包含子菜单，请创建router-view二级路由页面或者</span><el-button size="small" @click="form.component = 'view/routerHolder.vue'">点我设置</el-button>
         </el-form-item>
         <el-form-item label="展示名称" prop="meta.title" style="width:30%">
           <el-input autocomplete="off" v-model="form.meta.title"></el-input>
@@ -130,7 +127,6 @@
         <el-button
           size="small"
           type="primary"
-          icon="el-icon-edit"
           @click="addParameter(form)"
         >新增菜单参数</el-button>
         <el-table :data="form.parameters" stripe style="width: 100%">
@@ -162,7 +158,6 @@
                 <el-button
                   type="danger"
                   size="small"
-                  icon="el-icon-delete"
                   @click="deleteParameter(form.parameters,scope.$index)"
                 >删除</el-button>
               </div>

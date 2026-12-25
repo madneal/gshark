@@ -19,8 +19,8 @@
         <span>{{ node.label }}</span>
         <span>
           <el-button
-            type="text"
-            size="mini"
+            link
+            size="small"
             :style="{color:defaultRouter == data.name?'#E6A23C':'#85ce61'}"
             :disabled="!node.checked"
             @click="() => setDefault(data)">
