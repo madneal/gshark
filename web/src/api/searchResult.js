@@ -97,3 +97,28 @@ export const exportSearchResult = async (params) => {
          data
      })
  }
+
+ export const draftSearchResultReport = (data) => {
+     return service({
+         url: '/searchResult/draftReport',
+         method: 'post',
+         data
+     })
+ }
+
+ export const getHackerOneProgramScopes = (params, config = {}) => {
+     return service({
+         url: '/searchResult/hackerOneScopes',
+         method: 'get',
+         params,
+         ...config
+     })
+ }
+
+ export const submitHackerOneReport = (data) => {
+     return service({
+         url: '/searchResult/submitHackerOneReport',
+         method: 'post',
+         data
+     })
+ }

@@ -69,7 +69,27 @@
       <el-table-column label="规则内容" prop="content" min-width="200" show-overflow-tooltip />
       <el-table-column label="本地匹配正则" prop="matchPattern" min-width="180" show-overflow-tooltip />
       <el-table-column label="规则名称" prop="name" min-width="160" show-overflow-tooltip />
-      <el-table-column label="规则描述" prop="desc" min-width="300" show-overflow-tooltip />
+      <el-table-column label="众测项目" min-width="170" show-overflow-tooltip>
+        <template #default="scope">
+          <div v-if="scope.row.programUrl || scope.row.programHandle" class="bounty-cell">
+            <el-tag v-if="scope.row.bountyPlatform" size="small" effect="plain">
+              {{ scope.row.bountyPlatform }}
+            </el-tag>
+            <el-link
+              v-if="safeHttpUrl(scope.row.programUrl)"
+              :href="safeHttpUrl(scope.row.programUrl)"
+              type="primary"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ scope.row.programHandle || scope.row.programUrl }}
+            </el-link>
+            <span v-else>{{ scope.row.programHandle || scope.row.programUrl }}</span>
+          </div>
+          <span v-else class="bounty-empty">--</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="规则描述" prop="desc" min-width="260" show-overflow-tooltip />
       <el-table-column label="状态" width="132" fixed="right">
         <template #default="scope">
           <div class="rule-status">
@@ -136,6 +156,37 @@
         </el-form-item>
         <el-form-item label="规则描述:">
           <el-input v-model="formData.desc" clearable placeholder="请输入" />
+        </el-form-item>
+        <el-form-item label="众测平台:">
+          <el-select
+            v-model="formData.bountyPlatform"
+            clearable
+            placeholder="可选，绑定众测平台"
+            style="width: 100%"
+            @change="onBountyMetaChange"
+          >
+            <el-option label="HackerOne" value="hackerone" />
+            <el-option label="Bugcrowd" value="bugcrowd" />
+            <el-option label="Intigriti" value="intigriti" />
+            <el-option label="SRC / 企业应急响应" value="src" />
+            <el-option label="自定义" value="custom" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="项目 Handle:">
+          <el-input
+            v-model="formData.programHandle"
+            clearable
+            placeholder="如 coupang、shopify（HackerOne 直交必填）"
+            @blur="onBountyMetaChange"
+            @clear="onBountyMetaChange"
+          />
+        </el-form-item>
+        <el-form-item label="众测提交链接:">
+          <el-input
+            v-model="formData.programUrl"
+            clearable
+            placeholder="如 https://hackerone.com/coupang/reports/new"
+          />
         </el-form-item>
         <el-form-item label="状态:">
           <el-switch v-model="formData.status" aria-label="规则状态" active-text="已启用" inactive-text="已停用" />
@@ -241,6 +292,7 @@ export default {
         preset: "bounty",
       },
       type: "",
+      lastAutoProgramUrl: "",
       multipleSelection: [],
       formData: {
         ruleType: [],
@@ -248,6 +300,9 @@ export default {
         matchPattern: "",
         name: "",
         desc: "",
+        bountyPlatform: "",
+        programHandle: "",
+        programUrl: "",
         status: true,
       },
       types: [
@@ -274,6 +329,24 @@ export default {
   },
   methods: {
     formatDate,
+    safeHttpUrl(rawUrl) {
+      const value = String(rawUrl || "").trim();
+      if (!value) return "";
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          return parsed.href;
+        }
+      } catch (e) {
+        return "";
+      }
+      return "";
+    },
+    buildHackerOneProgramUrl(handle) {
+      const trimmed = String(handle || "").trim();
+      if (!trimmed) return "";
+      return `https://hackerone.com/${encodeURIComponent(trimmed)}/reports/new`;
+    },
     async switchStatus(id, status) {
       status = status ? 1 : 0;
       const res = await switchRule({ id, status });
@@ -328,19 +401,47 @@ export default {
       if (res.code === 0) {
         this.formData = res.data.rule;
         this.formData.ruleType = this.formData.ruleType.split(",");
+        const expectedAuto =
+          this.formData.bountyPlatform === "hackerone"
+            ? this.buildHackerOneProgramUrl(this.formData.programHandle)
+            : "";
+        this.lastAutoProgramUrl =
+          expectedAuto && (this.formData.programUrl || "").trim() === expectedAuto
+            ? expectedAuto
+            : "";
         this.dialogFormVisible = true;
       }
     },
     closeDialog() {
       this.dialogFormVisible = false;
+      this.lastAutoProgramUrl = "";
       this.formData = {
         ruleType: [],
         content: "",
         matchPattern: "",
         name: "",
         desc: "",
-        status: 0,
+        bountyPlatform: "",
+        programHandle: "",
+        programUrl: "",
+        status: true,
       };
+    },
+    onBountyMetaChange() {
+      const currentUrl = (this.formData.programUrl || "").trim();
+      const handle = (this.formData.programHandle || "").trim();
+      const canAutoFill =
+        !currentUrl || (this.lastAutoProgramUrl && currentUrl === this.lastAutoProgramUrl);
+      if (this.formData.bountyPlatform === "hackerone" && handle) {
+        if (canAutoFill) {
+          const nextUrl = this.buildHackerOneProgramUrl(handle);
+          this.formData.programUrl = nextUrl;
+          this.lastAutoProgramUrl = nextUrl;
+        }
+      } else if (this.lastAutoProgramUrl && currentUrl === this.lastAutoProgramUrl) {
+        this.formData.programUrl = "";
+        this.lastAutoProgramUrl = "";
+      }
     },
     async deleteRule(row) {
       const res = await deleteRule({ ID: row.ID });
@@ -351,14 +452,23 @@ export default {
       }
     },
     async enterDialog() {
-      this.formData.ruleType = this.formData.ruleType.join(",");
+      if ((this.formData.programUrl || "").trim() && !this.safeHttpUrl(this.formData.programUrl)) {
+        this.$message.warning("众测提交链接仅支持 http:// 或 https://");
+        return;
+      }
+      const payload = {
+        ...this.formData,
+        ruleType: Array.isArray(this.formData.ruleType)
+          ? this.formData.ruleType.join(",")
+          : this.formData.ruleType,
+      };
       let res;
       switch (this.type) {
         case "update":
-          res = await updateRule(this.formData);
+          res = await updateRule(payload);
           break;
         default:
-          res = await createRule(this.formData);
+          res = await createRule(payload);
           break;
       }
       if (res.code == 0) {
@@ -369,6 +479,7 @@ export default {
     },
     openDialog() {
       this.type = "create";
+      this.lastAutoProgramUrl = "";
       this.dialogFormVisible = true;
       this.formData.ruleType = [];
     },
@@ -464,5 +575,15 @@ export default {
 .h1-meta {
   font-size: 12px;
   opacity: 0.72;
+}
+
+.bounty-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bounty-empty {
+  opacity: 0.5;
 }
 </style>

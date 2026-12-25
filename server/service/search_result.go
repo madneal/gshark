@@ -177,6 +177,11 @@ func IsRepoIgnored(repo string) bool {
 
 func GetSearchResult(id uint) (err error, searchResult model.SearchResult) {
 	searchResult, err = GetByID[model.SearchResult](id)
+	if err == nil {
+		slice := []model.SearchResult{searchResult}
+		EnrichSearchResultsWithBounty(slice)
+		searchResult = slice[0]
+	}
 	return
 }
 
@@ -202,6 +207,9 @@ func GetSearchResultInfoList(info request.SearchResultSearch) (err error, list i
 		db = db.Where("`validation_status` = ?", ValidationValid)
 	}
 	total, err = Paginate(db, info.Page, info.PageSize, &searchResults, "id desc")
+	if err == nil {
+		EnrichSearchResultsWithBounty(searchResults)
+	}
 	return err, searchResults, total
 }
 
@@ -273,7 +281,23 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 	stats := NewSaveResultStats()
 	stats.Total = len(searchResults)
 
+	missingKeywords := make([]string, 0)
+	seenMissing := map[string]bool{}
+	for _, r := range searchResults {
+		kw := strings.TrimSpace(r.Keyword)
+		if r.RuleID == 0 && kw != "" && !seenMissing[kw] {
+			seenMissing[kw] = true
+			missingKeywords = append(missingKeywords, kw)
+		}
+	}
+	ruleIDByKeyword := resolveRuleIDsByKeyword(missingKeywords)
+
 	for _, result := range searchResults {
+		if result.RuleID == 0 {
+			if id, ok := ruleIDByKeyword[strings.TrimSpace(result.Keyword)]; ok {
+				result.RuleID = id
+			}
+		}
 		if CheckExistOfSearchResult(&result) {
 			stats.Skipped++
 			continue

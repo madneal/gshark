@@ -18,5 +18,8 @@ func InitSearchResultRouter(Router *gin.RouterGroup) {
 		SearchResultRouter.GET("exportSearchResult", api.ExportSearchResult)
 		SearchResultRouter.POST("updateSearchResultStatusByIds", api.UpdateSearchResultByIds)
 		SearchResultRouter.POST("ignoreRepo", api.IgnoreRepo)
+		SearchResultRouter.POST("draftReport", api.DraftSearchResultReport)
+		SearchResultRouter.GET("hackerOneScopes", api.GetHackerOneProgramScopes)
+		SearchResultRouter.POST("submitHackerOneReport", api.SubmitHackerOneReport)
 	}
 }

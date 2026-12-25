@@ -20,6 +20,11 @@ type SearchResult struct {
 	TextMatchesJson datatypes.JSON `json:"text_matches,omitempty" gorm:"type:json;"`
 	ValidationStatus string         `json:"validationStatus,omitempty" gorm:"column:validation_status;type:varchar(32);size:32;index;"`
 	ValidationDetail string         `json:"validationDetail,omitempty" gorm:"column:validation_detail;type:varchar(300);size:300;"`
+	RuleID           uint           `json:"ruleId,omitempty" form:"ruleId" gorm:"column:rule_id;index;"`
+	ReportURL        string         `json:"reportUrl,omitempty" form:"reportUrl" gorm:"column:report_url;type:varchar(500);size:500;"`
+	BountyPlatform   string         `json:"bountyPlatform,omitempty" gorm:"-"`
+	ProgramHandle    string         `json:"programHandle,omitempty" gorm:"-"`
+	ProgramURL       string         `json:"programUrl,omitempty" gorm:"-"`
 	RawContent       string         `json:"-" gorm:"-"`
 }
 

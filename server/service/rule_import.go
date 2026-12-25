@@ -106,6 +106,9 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 	if handle == "" {
 		return nil, errors.New("请提供 HackerOne 项目 handle")
 	}
+	if !isValidProgramHandle(handle) {
+		return nil, errors.New("无效的 HackerOne 项目 handle")
+	}
 	providers := normalizeImportProviders(req.Providers)
 	preset := strings.ToLower(strings.TrimSpace(req.Preset))
 	if preset != "cloud" && preset != "minimal" {
@@ -198,7 +201,7 @@ func loadHackerOneFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
 	items := make([]HackerOneProgramSummary, 0, len(raw))
 	for _, entry := range raw {
 		handle := strings.TrimSpace(entry.Handle)
-		if handle == "" || (entry.SubmissionState != "" && !strings.EqualFold(entry.SubmissionState, "open")) {
+		if !isValidProgramHandle(handle) || (entry.SubmissionState != "" && !strings.EqualFold(entry.SubmissionState, "open")) {
 			continue
 		}
 		seen := map[string]bool{}
@@ -219,9 +222,9 @@ func loadHackerOneFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
 		if name == "" {
 			name = handle
 		}
-		u := strings.TrimSpace(entry.URL)
+		u := sanitizeProgramURL(entry.URL)
 		if u == "" {
-			u = "https://hackerone.com/" + handle
+			u = "https://hackerone.com/" + url.PathEscape(handle)
 		}
 		items = append(items, HackerOneProgramSummary{
 			Handle:         handle,
@@ -261,6 +264,9 @@ func fetchHackerOneTargets(ctx context.Context, handle string) ([]string, error)
 }
 
 func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) ([]string, error) {
+	if !isValidProgramHandle(handle) {
+		return nil, errors.New("invalid HackerOne program handle")
+	}
 	nextURL := fmt.Sprintf("%s/programs/%s/structured_scopes?page[size]=100", hackerOneAPIBaseURL, url.PathEscape(handle))
 	seen := map[string]bool{}
 	targets := make([]string, 0)
@@ -271,7 +277,7 @@ func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) (
 		}
 		req.SetBasicAuth(user, token)
 		req.Header.Set("Accept", "application/json")
-		resp, err := h1HTTPClient.Do(req)
+		resp, err := bountyHTTPClient.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -329,12 +335,15 @@ func buildHackerOneRules(handle string, targets, providers []string, preset stri
 		name := fmt.Sprintf("h1-%s:%s:%s:%s", handle, target, ruleType, suffix)
 		desc := fmt.Sprintf("HackerOne %s (%s)", handle, target)
 		rules = append(rules, model.Rule{
-			RuleType:     ruleType,
-			Name:         truncateRunes(name, h1MaxRuleNameLen),
-			Content:      content,
-			Desc:         truncateRunes(desc, h1MaxRuleDescLen),
-			MatchPattern: pattern,
-			Status:       true,
+			RuleType:       ruleType,
+			Name:           truncateRunes(name, h1MaxRuleNameLen),
+			Content:        content,
+			Desc:           truncateRunes(desc, h1MaxRuleDescLen),
+			MatchPattern:   pattern,
+			BountyPlatform: "hackerone",
+			ProgramHandle:  truncateRunes(handle, 100),
+			ProgramURL:     truncateRunes(hackerOneSubmitURL(handle), 300),
+			Status:         true,
 		})
 	}
 	for _, t := range targets {

@@ -66,6 +66,45 @@ func IgnoreRepo(c *gin.Context) {
 	respondMutation(c, service.IgnoreRepo(req), "忽略整仓失败!", "忽略整仓失败", "已忽略整个仓库")
 }
 
+func DraftSearchResultReport(c *gin.Context) {
+	var req request.DraftReportReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	draft, err := service.DraftBountyReport(c.Request.Context(), req)
+	if err != nil {
+		global.GVA_LOG.Error("DraftSearchResultReport failed", zap.Error(err))
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(draft, c)
+}
+
+func GetHackerOneProgramScopes(c *gin.Context) {
+	handle := c.Query("handle")
+	scopes, err := service.GetHackerOneProgramScopes(c.Request.Context(), handle)
+	if err != nil {
+		global.GVA_LOG.Error("GetHackerOneProgramScopes failed", zap.Error(err))
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(gin.H{"scopes": scopes}, c)
+}
+
+func SubmitHackerOneReport(c *gin.Context) {
+	var req request.SubmitHackerOneReportReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	receipt, err := service.SubmitHackerOneReport(c.Request.Context(), req)
+	if err != nil {
+		global.GVA_LOG.Error("SubmitHackerOneReport failed", zap.Error(err))
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithDetailed(receipt, "报告已提交到 HackerOne", c)
+}
+
 func FindSearchResult(c *gin.Context) {
 	var searchResult model.SearchResult
 	if !bindQuery(c, &searchResult) {

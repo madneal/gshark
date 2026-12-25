@@ -61,6 +61,9 @@ func ensureExtraAPIPermissions(db *gorm.DB) error {
 	}
 	extraAPIs := []model.SysApi{
 		{Path: "/searchResult/ignoreRepo", Description: "忽略整个仓库", ApiGroup: "searchResult", Method: "POST"},
+		{Path: "/searchResult/draftReport", Description: "生成众测报告草稿", ApiGroup: "searchResult", Method: "POST"},
+		{Path: "/searchResult/hackerOneScopes", Description: "获取 HackerOne 项目资产", ApiGroup: "searchResult", Method: "GET"},
+		{Path: "/searchResult/submitHackerOneReport", Description: "提交报告到 HackerOne", ApiGroup: "searchResult", Method: "POST"},
 		{Path: "/rule/searchHackerOne", Description: "查询 HackerOne 项目", ApiGroup: "rule", Method: "GET"},
 		{Path: "/rule/importHackerOne", Description: "导入 HackerOne 规则", ApiGroup: "rule", Method: "POST"},
 	}
