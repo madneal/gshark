@@ -29,9 +29,10 @@ Do not fabricate verification results that were not provided.`
 )
 
 var (
-	h1RuleNamePattern  = regexp.MustCompile(`(?i)^h1-([a-z0-9._-]+):`)
-	validHandlePattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
-	validH1Severities  = map[string]bool{"none": true, "low": true, "medium": true, "high": true, "critical": true}
+	h1RuleNamePattern   = regexp.MustCompile(`(?i)^h1-([a-z0-9._-]+):`)
+	validHandlePattern  = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+	untrustedCloseTagRe = regexp.MustCompile(`(?i)</untrusted_`)
+	validH1Severities   = map[string]bool{"none": true, "low": true, "medium": true, "high": true, "critical": true}
 	bountyHTTPClient   = &http.Client{
 		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -123,7 +124,7 @@ func findRulesByContent(keywords []string) map[string]model.Rule {
 	}
 	for _, rule := range rules {
 		key := strings.ToLower(strings.TrimSpace(rule.Content))
-		if existing, ok := out[key]; key != "" && (!ok || (existing.ProgramURL == "" && rule.ProgramURL != "")) {
+		if existing, ok := out[key]; key != "" && (!ok || (sanitizeProgramURL(existing.ProgramURL) == "" && sanitizeProgramURL(rule.ProgramURL) != "")) {
 			out[key] = rule
 		}
 	}
@@ -222,16 +223,17 @@ func DraftBountyReport(ctx context.Context, req request.DraftReportReq) (*Bounty
 	aiCtx, cancel := context.WithTimeout(ctx, defaultReportDraftTimeout)
 	defer cancel()
 
+	esc := func(s string) string { return untrustedCloseTagRe.ReplaceAllString(s, "&lt;/untrusted_") }
 	userPrompt := fmt.Sprintf(
 		"Program Platform: %s\nProgram Handle: %s\nValidation Status: %s\n"+
 			"<untrusted_metadata>\nRepository: %s\nFile Path: %s\nPermalink: %s\nMatched Rule Keyword: %s\nValidation Detail: %s\n</untrusted_metadata>\n",
 		draft.BountyPlatform, draft.ProgramHandle, result.ValidationStatus,
-		result.Repo, result.Path, result.Url, result.Keyword, result.ValidationDetail,
+		esc(result.Repo), esc(result.Path), esc(result.Url), esc(result.Keyword), esc(result.ValidationDetail),
 	)
 	if evidence != "" {
-		userPrompt += fmt.Sprintf("<untrusted_evidence>\n%s\n</untrusted_evidence>\n", evidence)
+		userPrompt += fmt.Sprintf("<untrusted_evidence>\n%s\n</untrusted_evidence>\n", esc(evidence))
 	}
-	userPrompt += fmt.Sprintf("<untrusted_code_snippet>\n%s\n</untrusted_code_snippet>", SearchResultContent(result))
+	userPrompt += fmt.Sprintf("<untrusted_code_snippet>\n%s\n</untrusted_code_snippet>", esc(SearchResultContent(result)))
 
 	body, aiErr := callChatCompletionWithProviders(aiCtx, providers, draftReportSystemPrompt, userPrompt)
 	if aiErr != nil {

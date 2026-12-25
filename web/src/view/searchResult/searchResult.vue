@@ -283,7 +283,7 @@
             />
           </div>
         </el-form-item>
-        <el-form-item label="H1 资产 Scope">
+        <el-form-item v-if="isHackerOnePlatform" label="H1 资产 Scope">
           <div class="report-scope-col">
             <div class="report-inline-row">
               <el-select
@@ -349,10 +349,14 @@
       <template #footer>
         <div class="report-dialog-footer">
           <el-button @click="reportDialogVisible = false">取消</el-button>
-          <el-button @click="copyAndOpenProgram">
+          <el-button
+            :type="isHackerOnePlatform ? 'default' : 'primary'"
+            @click="copyAndOpenProgram"
+          >
             复制草稿并打开提交页
           </el-button>
           <el-button
+            v-if="isHackerOnePlatform"
             type="primary"
             :loading="reportSubmitting"
             :disabled="reportDrafting || !(reportForm.teamHandle || '').trim() || !(reportForm.impact || '').trim()"
@@ -436,6 +440,9 @@ export default {
   computed: {
     hasSelection() {
       return this.multipleSelection.length > 0;
+    },
+    isHackerOnePlatform() {
+      return !this.reportForm.bountyPlatform || this.reportForm.bountyPlatform === "hackerone";
     },
   },
   methods: {
