@@ -23,7 +23,7 @@ func NewCommand() *cobra.Command {
 	root.PersistentFlags().StringVar(&server, "server", envDefault("GSHARK_SERVER", "http://127.0.0.1:8888"), "Backend URL, or frontend URL including /api (GSHARK_SERVER)")
 	root.PersistentFlags().StringVar(&token, "token", "", "Login token (prefer GSHARK_TOKEN to avoid shell history)")
 	root.PersistentFlags().StringVar(&output, "output", "json", "Output format: json or text")
-	root.PersistentFlags().DurationVar(&timeout, "timeout", 60*time.Second, "HTTP request timeout")
+	root.PersistentFlags().DurationVar(&timeout, "timeout", 30*time.Second, "HTTP request timeout")
 	connect := func(cmd *cobra.Command) (*client.Client, error) {
 		credential := token
 		if credential == "" {
