@@ -301,7 +301,7 @@ func fetchPlatformTargets(ctx context.Context, spec bountyPlatformSpec, handle s
 func parseBountyFeed(spec bountyPlatformSpec, body []byte) ([]HackerOneProgramSummary, error) {
 	var raw []struct {
 		Handle          string          `json:"handle"`
-		ID              string          `json:"id"`
+		ID              json.RawMessage `json:"id"`
 		Name            string          `json:"name"`
 		URL             string          `json:"url"`
 		OffersBounties  bool            `json:"offers_bounties"`
@@ -334,7 +334,7 @@ func parseBountyFeed(spec bountyPlatformSpec, body []byte) ([]HackerOneProgramSu
 			(e.Status != "" && !strings.EqualFold(e.Status, "open")) {
 			continue
 		}
-		handle := firstNonEmpty(e.Handle, e.ID, extractLastPathSegment(e.URL))
+		handle := firstNonEmpty(e.Handle, jsonString(e.ID), extractLastPathSegment(e.URL))
 		if !isValidProgramHandle(handle) {
 			continue
 		}
@@ -366,6 +366,14 @@ func parseBountyFeed(spec bountyPlatformSpec, body []byte) ([]HackerOneProgramSu
 		})
 	}
 	return items, nil
+}
+
+func jsonString(raw json.RawMessage) string {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(s)
 }
 
 func firstNonEmpty(values ...string) string {
