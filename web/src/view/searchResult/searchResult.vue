@@ -41,26 +41,23 @@
           <div class="filter-actions__btns">
             <el-button type="primary" @click="onSubmit">查询</el-button>
             <el-button @click="exportResult">导出</el-button>
+            <el-button
+              type="success"
+              :disabled="!hasSelection"
+              @click="confirmBulk(false)"
+            >
+              批量确认
+            </el-button>
+            <el-button
+              type="danger"
+              :disabled="!hasSelection"
+              @click="confirmBulk(true)"
+            >
+              批量忽略
+            </el-button>
           </div>
         </el-form-item>
       </el-form>
-
-      <div class="action-row">
-        <el-button
-          type="success"
-          :disabled="!hasSelection"
-          @click="confirmBulk(false)"
-        >
-          批量确认
-        </el-button>
-        <el-button
-          type="danger"
-          :disabled="!hasSelection"
-          @click="confirmBulk(true)"
-        >
-          批量忽略
-        </el-button>
-      </div>
     </div>
 
     <el-table
@@ -913,20 +910,6 @@ export default {
 }
 
 .filter-actions__btns :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-.action-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(148, 163, 184, 0.12);
-  margin-top: 10px;
-}
-
-.action-row :deep(.el-button + .el-button) {
   margin-left: 0;
 }
 
