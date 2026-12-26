@@ -324,9 +324,11 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 		if result.ValidationStatus != ValidationValid {
 			if noisy, reason := isLikelyNoiseFinding(result); noisy {
 				stats.ContextFiltered++
-				global.GVA_LOG.Debug("pre-AI local filter skipped noisy finding",
-					zap.String("repo", result.Repo), zap.String("path", result.Path),
-					zap.String("reason", reason))
+				if global.GVA_LOG != nil {
+					global.GVA_LOG.Debug("pre-AI local filter skipped noisy finding",
+						zap.String("repo", result.Repo), zap.String("path", result.Path),
+						zap.String("reason", reason))
+				}
 				continue
 			}
 		}
@@ -405,13 +407,6 @@ var (
 func isLikelyNoiseFinding(result model.SearchResult) (bool, string) {
 	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(result.Path), "\\", "/"))
 	if p != "" {
-		base := p
-		if idx := strings.LastIndex(p, "/"); idx >= 0 {
-			base = p[idx+1:]
-		}
-		if base == "readme.md" {
-			return true, "readme"
-		}
 		for _, suffix := range noisyPathSuffixes {
 			if strings.HasSuffix(p, suffix) {
 				return true, "test_or_example_path"
