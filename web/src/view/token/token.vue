@@ -30,7 +30,10 @@
         <template #default="scope">{{ formatDate(scope.row.CreatedAt) }}</template>
       </el-table-column>
       <el-table-column label="类型" prop="type" width="120" />
-      <el-table-column label="token" prop="content" width="120" />
+      <el-table-column label="用户名" prop="username" width="160" show-overflow-tooltip>
+        <template #default="scope">{{ scope.row.username || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="token" prop="content" width="180" show-overflow-tooltip />
       <el-table-column label="操作">
         <template #default="scope">
           <el-button size="small" type="primary" @click="updateToken(scope.row)">
