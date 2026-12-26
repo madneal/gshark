@@ -38,6 +38,7 @@ var (
 	keyValidationClient = &http.Client{Timeout: keyValidationTimeout}
 	keyValidationNow    = func() time.Time { return time.Now().UTC() }
 	awsARNExtractRe     = regexp.MustCompile(`arn:aws[a-z-]*:iam::[0-9]{12}:[^\s<"']+`)
+	coupangLptagRe      = regexp.MustCompile(`lptag=([A-Za-z0-9_-]+)`)
 )
 
 // KeyValidationResult carries the validation status and non-secret verified identity summary.
@@ -53,9 +54,10 @@ type keyDetector struct {
 }
 
 type pairedKeyDetector struct {
-	provider      string
-	idPattern     *regexp.Regexp
-	secretPattern *regexp.Regexp
+	provider       string
+	contextPattern *regexp.Regexp
+	idPattern      *regexp.Regexp
+	secretPattern  *regexp.Regexp
 }
 
 type detectedKey struct {
@@ -95,6 +97,12 @@ var pairedKeyDetectors = []pairedKeyDetector{
 		provider:      "tencent",
 		idPattern:     regexp.MustCompile(`\b(AKID[A-Za-z0-9]{32})\b`),
 		secretPattern: regexp.MustCompile(`(?i)(?:tencent(?:cloud)?[_-]?secret[_-]?key|qcloud[_-]?secret[_-]?key|cos[_-]?secret[_-]?key|secret[_-]?key)[\s"'` + "`" + `]*[:=][\s"'` + "`" + `]*([A-Za-z0-9]{32})(?:[^A-Za-z0-9]|$)`),
+	},
+	{
+		provider:       "coupang",
+		contextPattern: regexp.MustCompile(`(?i)(?:api-gateway\.coupang\.com|coupang)`),
+		idPattern:      regexp.MustCompile(`(?i)(?:coupang[_-]?)?access[_-]?key[\s"'` + "`" + `]*[:=][\s"'` + "`" + `]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[^0-9a-f-]|$)`),
+		secretPattern:  regexp.MustCompile(`(?i)(?:coupang[_-]?)?secret[_-]?key[\s"'` + "`" + `]*[:=][\s"'` + "`" + `]*([0-9a-f]{40})(?:[^0-9a-f]|$)`),
 	},
 }
 
@@ -151,6 +159,9 @@ func detectKeys(content string) []detectedKey {
 		}
 	}
 	for _, detector := range pairedKeyDetectors {
+		if detector.contextPattern != nil && !detector.contextPattern.MatchString(content) {
+			continue
+		}
 		ids := findPositionedSubmatch(detector.idPattern, content)
 		secrets := findPositionedSubmatch(detector.secretPattern, content)
 		if len(ids) == 0 || len(secrets) == 0 {
@@ -219,6 +230,8 @@ func validateKey(ctx context.Context, key detectedKey) (KeyValidationResult, err
 		return validateAliyunKey(ctx, key.value, key.secret)
 	case "tencent":
 		return validateTencentKey(ctx, key.value, key.secret)
+	case "coupang":
+		return validateCoupangKey(ctx, key.value, key.secret)
 	}
 
 	req, err := buildTokenValidationRequest(ctx, key.provider, key.value)
@@ -657,6 +670,57 @@ func validateTencentKey(ctx context.Context, secretID, secretKey string) (KeyVal
 		return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, errors.New("Tencent STS returned empty identity")
 	}
 	return KeyValidationResult{Status: ValidationDeferred, Provider: "tencent"}, fmt.Errorf("Tencent STS returned HTTP %d", resp.StatusCode)
+}
+
+func validateCoupangKey(ctx context.Context, accessKey, secretKey string) (KeyValidationResult, error) {
+	const (
+		domain = "https://api-gateway.coupang.com"
+		path   = "/v2/providers/affiliate_open_api/apis/openapi/products/search"
+		query  = "keyword=laptop&limit=1"
+	)
+	signedDate := keyValidationNow().Format("060102T150405Z")
+	message := signedDate + http.MethodGet + path + query
+	signature := hex.EncodeToString(hmacSHA256([]byte(secretKey), message))
+	authHeader := fmt.Sprintf("CEA algorithm=HmacSHA256,access-key=%s,signed-date=%s,signature=%s",
+		accessKey, signedDate, signature)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, domain+path+"?"+query, nil)
+	if err != nil {
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, err
+	}
+	req.Header.Set("Authorization", authHeader)
+	req.Header.Set("Content-Type", "application/json;charset=UTF-8")
+	req.Header.Set("User-Agent", "GShark-key-validator")
+
+	resp, err := keyValidationClient.Do(req)
+	if err != nil {
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, err
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if readErr != nil {
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, readErr
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		var payload struct {
+			RCode string `json:"rCode"`
+			Data  struct {
+				LandingURL string `json:"landingUrl"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &payload); err == nil && payload.RCode == "0" {
+			detail := "coupang:valid"
+			if m := coupangLptagRe.FindStringSubmatch(payload.Data.LandingURL); len(m) == 2 {
+				detail = "coupang:lptag=" + m[1]
+			}
+			return KeyValidationResult{Status: ValidationValid, Provider: "coupang", Detail: detail}, nil
+		}
+		return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, fmt.Errorf("unexpected Coupang API response: HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return KeyValidationResult{Status: ValidationInvalid, Provider: "coupang"}, nil
+	}
+	return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, fmt.Errorf("Coupang API returned HTTP %d", resp.StatusCode)
 }
 
 func sha256Hex(s string) string {
