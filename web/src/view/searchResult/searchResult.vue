@@ -157,9 +157,10 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="320">
+      <el-table-column label="操作" width="255">
         <template #default="scope">
           <el-button
+            v-if="scope.row.status === 1"
             size="small"
             type="success"
             plain
@@ -168,10 +169,10 @@
             提交报告
           </el-button>
           <el-button
+            v-else
             size="small"
             type="primary"
-            :disabled="scope.row.status === 1"
-            @click="updateSearchResult(scope.row, 1)"
+            @click="confirmResult(scope.row)"
           >
             确认
           </el-button>
@@ -614,7 +615,29 @@ export default {
           message: status === 1 ? "已确认" : "已忽略",
         });
         await this.getTableData();
+        return true;
       }
+      return false;
+    },
+    confirmResult(row) {
+      const snapshot = { ...row, status: 1 };
+      this.$confirm("是否同时起草并提交众测报告？", "确认结果", {
+        distinguishCancelAndClose: true,
+        confirmButtonText: "确认并提交报告",
+        cancelButtonText: "仅确认",
+        type: "info",
+      })
+        .then(async () => {
+          const ok = await this.updateSearchResult(row, 1);
+          if (ok) {
+            await this.openReportDialog(snapshot);
+          }
+        })
+        .catch(async (action) => {
+          if (action === "cancel") {
+            await this.updateSearchResult(row, 1);
+          }
+        });
     },
     confirmIgnoreRepo(row) {
       if (!row.repo) return;
