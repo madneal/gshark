@@ -14,6 +14,7 @@ import (
 	"github.com/madneal/gshark/search/gobuster"
 	"github.com/madneal/gshark/search/postman"
 	"github.com/madneal/gshark/search/sourcegraphsearch"
+	"github.com/madneal/gshark/search/webjs"
 	"github.com/madneal/gshark/service"
 	"go.uber.org/zap"
 )
@@ -85,6 +86,7 @@ func scanTasks() []providerTask {
 		{name: "github", run: githubsearch.RunTask},
 		{name: "gobuster", run: gobuster.RunTask},
 		{name: "postman", run: postman.RunTask},
+		{name: "webjs", run: webjs.RunTask},
 	}
 }
 

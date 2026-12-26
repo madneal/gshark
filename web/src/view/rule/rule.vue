@@ -254,6 +254,7 @@
             <el-checkbox value="github_issue">github_issue</el-checkbox>
             <el-checkbox value="gist">gist</el-checkbox>
             <el-checkbox value="domain">domain</el-checkbox>
+            <el-checkbox value="webjs">webjs</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="规则模板">
@@ -335,6 +336,7 @@ export default {
         "sourcegraph",
         "domain",
         "postman",
+        "webjs",
       ],
       typeLabels: {
         github: "github",
@@ -345,6 +347,7 @@ export default {
         sourcegraph: "sourcegraph",
         domain: "domain",
         postman: "postman",
+        webjs: "官网 JS（webjs）",
       },
     };
   },
