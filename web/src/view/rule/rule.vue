@@ -557,12 +557,6 @@ export default {
 </script>
 
 <style scoped>
-.search-term :deep(.demo-form-inline) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
 .rule-status {
   display: inline-flex;
   align-items: center;
