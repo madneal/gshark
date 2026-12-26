@@ -63,7 +63,6 @@ type bountyPlatformSpec struct {
 	DisplayName string
 	NamePrefix  string
 	FeedURL     func() string
-	ParseFeed   func([]byte) ([]HackerOneProgramSummary, error)
 	BuildURL    func(handle string) string
 	FetchLive   func(ctx context.Context, handle string) ([]string, error)
 }
@@ -107,7 +106,6 @@ var (
 				}
 				return defaultHackerOneFeedURL
 			},
-			ParseFeed: parseHackerOneFeed,
 			BuildURL:  hackerOneSubmitURL,
 			FetchLive: fetchHackerOneLiveTargets,
 		},
@@ -116,7 +114,6 @@ var (
 			DisplayName: "Bugcrowd",
 			NamePrefix:  "bc",
 			FeedURL:     func() string { return bountyFeedBaseURL + "bugcrowd_data.json" },
-			ParseFeed:   parseBugcrowdFeed,
 			BuildURL:    func(h string) string { return "https://bugcrowd.com/engagements/" + url.PathEscape(h) },
 		},
 		"intigriti": {
@@ -124,7 +121,6 @@ var (
 			DisplayName: "Intigriti",
 			NamePrefix:  "ig",
 			FeedURL:     func() string { return bountyFeedBaseURL + "intigriti_data.json" },
-			ParseFeed:   parseIntigritiFeed,
 			BuildURL:    func(h string) string { return "https://app.intigriti.com/programs/" + url.PathEscape(h) },
 		},
 		"yeswehack": {
@@ -132,7 +128,6 @@ var (
 			DisplayName: "YesWeHack",
 			NamePrefix:  "ywh",
 			FeedURL:     func() string { return bountyFeedBaseURL + "yeswehack_data.json" },
-			ParseFeed:   parseYesWeHackFeed,
 			BuildURL:    func(h string) string { return "https://yeswehack.com/programs/" + url.PathEscape(h) },
 		},
 	}
@@ -267,7 +262,7 @@ func loadPlatformFeed(ctx context.Context, spec bountyPlatformSpec) ([]HackerOne
 		return nil, err
 	}
 
-	items, err := spec.ParseFeed(body)
+	items, err := parseBountyFeed(spec, body)
 	if err != nil {
 		return nil, err
 	}
@@ -303,17 +298,26 @@ func fetchPlatformTargets(ctx context.Context, spec bountyPlatformSpec, handle s
 	return nil, "", fmt.Errorf("未在 %s 公开库找到项目 %q", spec.DisplayName, handle)
 }
 
-func parseHackerOneFeed(body []byte) ([]HackerOneProgramSummary, error) {
+func parseBountyFeed(spec bountyPlatformSpec, body []byte) ([]HackerOneProgramSummary, error) {
 	var raw []struct {
-		Handle          string `json:"handle"`
-		Name            string `json:"name"`
-		URL             string `json:"url"`
-		OffersBounties  bool   `json:"offers_bounties"`
-		SubmissionState string `json:"submission_state"`
+		Handle          string          `json:"handle"`
+		ID              string          `json:"id"`
+		Name            string          `json:"name"`
+		URL             string          `json:"url"`
+		OffersBounties  bool            `json:"offers_bounties"`
+		MaxPayout       float64         `json:"max_payout"`
+		MaxBounty       json.RawMessage `json:"max_bounty"`
+		SubmissionState string          `json:"submission_state"`
+		Status          string          `json:"status"`
+		Disabled        bool            `json:"disabled"`
 		Targets         struct {
 			InScope []struct {
-				AssetIdentifier       string `json:"asset_identifier"`
+				Type                  string `json:"type"`
 				AssetType             string `json:"asset_type"`
+				AssetIdentifier       string `json:"asset_identifier"`
+				URI                   string `json:"uri"`
+				Target                string `json:"target"`
+				Endpoint              string `json:"endpoint"`
 				EligibleForSubmission *bool  `json:"eligible_for_submission"`
 			} `json:"in_scope"`
 		} `json:"targets"`
@@ -321,156 +325,70 @@ func parseHackerOneFeed(body []byte) ([]HackerOneProgramSummary, error) {
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, err
 	}
+
+	requireDomainOrURL := spec.ID != "hackerone"
 	items := make([]HackerOneProgramSummary, 0, len(raw))
 	for _, e := range raw {
-		if e.SubmissionState != "" && !strings.EqualFold(e.SubmissionState, "open") {
+		if e.Disabled ||
+			(e.SubmissionState != "" && !strings.EqualFold(e.SubmissionState, "open")) ||
+			(e.Status != "" && !strings.EqualFold(e.Status, "open")) {
 			continue
 		}
-		var candidates []string
-		for _, s := range e.Targets.InScope {
-			if (s.EligibleForSubmission != nil && !*s.EligibleForSubmission) || isExcludedAssetType(s.AssetType) {
-				continue
-			}
-			candidates = append(candidates, s.AssetIdentifier)
-		}
-		if item, ok := makeProgramSummary(e.Handle, e.Name, e.URL, "https://hackerone.com/"+url.PathEscape(strings.TrimSpace(e.Handle)), e.OffersBounties, collectTargets(candidates, false)); ok {
-			items = append(items, item)
-		}
-	}
-	return items, nil
-}
-
-func parseBugcrowdFeed(body []byte) ([]HackerOneProgramSummary, error) {
-	var raw []struct {
-		Name      string  `json:"name"`
-		URL       string  `json:"url"`
-		MaxPayout float64 `json:"max_payout"`
-		Targets   struct {
-			InScope []struct {
-				Type   string `json:"type"`
-				Target string `json:"target"`
-				URI    string `json:"uri"`
-			} `json:"in_scope"`
-		} `json:"targets"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, err
-	}
-	items := make([]HackerOneProgramSummary, 0, len(raw))
-	for _, e := range raw {
-		handle := extractLastPathSegment(e.URL)
-		var candidates []string
-		for _, s := range e.Targets.InScope {
-			if isExcludedAssetType(s.Type) {
-				continue
-			}
-			c := strings.TrimSpace(s.URI)
-			if c == "" {
-				c = strings.TrimSpace(s.Target)
-			}
-			candidates = append(candidates, c)
-		}
-		if item, ok := makeProgramSummary(handle, e.Name, e.URL, "https://bugcrowd.com/engagements/"+url.PathEscape(handle), e.MaxPayout > 0, collectTargets(candidates, true)); ok {
-			items = append(items, item)
-		}
-	}
-	return items, nil
-}
-
-func parseIntigritiFeed(body []byte) ([]HackerOneProgramSummary, error) {
-	var raw []struct {
-		Handle    string `json:"handle"`
-		Name      string `json:"name"`
-		URL       string `json:"url"`
-		Status    string `json:"status"`
-		MaxBounty struct {
-			Value float64 `json:"value"`
-		} `json:"max_bounty"`
-		Targets struct {
-			InScope []struct {
-				Type     string `json:"type"`
-				Endpoint string `json:"endpoint"`
-			} `json:"in_scope"`
-		} `json:"targets"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, err
-	}
-	items := make([]HackerOneProgramSummary, 0, len(raw))
-	for _, e := range raw {
-		if e.Status != "" && !strings.EqualFold(e.Status, "open") {
+		handle := firstNonEmpty(e.Handle, e.ID, extractLastPathSegment(e.URL))
+		if !isValidProgramHandle(handle) {
 			continue
 		}
-		var candidates []string
+		candidates := make([]string, 0, len(e.Targets.InScope))
 		for _, s := range e.Targets.InScope {
-			if isExcludedAssetType(s.Type) {
+			if (s.EligibleForSubmission != nil && !*s.EligibleForSubmission) || isExcludedAssetType(firstNonEmpty(s.AssetType, s.Type)) {
 				continue
 			}
-			candidates = append(candidates, s.Endpoint)
+			candidates = append(candidates, firstNonEmpty(s.AssetIdentifier, s.URI, s.Endpoint, s.Target))
 		}
-		if item, ok := makeProgramSummary(e.Handle, e.Name, e.URL, "https://app.intigriti.com/programs/"+url.PathEscape(strings.TrimSpace(e.Handle)), e.MaxBounty.Value > 0, collectTargets(candidates, true)); ok {
-			items = append(items, item)
-		}
-	}
-	return items, nil
-}
-
-func parseYesWeHackFeed(body []byte) ([]HackerOneProgramSummary, error) {
-	var raw []struct {
-		ID        string  `json:"id"`
-		Name      string  `json:"name"`
-		Disabled  bool    `json:"disabled"`
-		MaxBounty float64 `json:"max_bounty"`
-		Targets   struct {
-			InScope []struct {
-				Type   string `json:"type"`
-				Target string `json:"target"`
-			} `json:"in_scope"`
-		} `json:"targets"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, err
-	}
-	items := make([]HackerOneProgramSummary, 0, len(raw))
-	for _, e := range raw {
-		if e.Disabled {
+		targets := collectTargets(candidates, requireDomainOrURL)
+		if len(targets) == 0 {
 			continue
 		}
-		var candidates []string
-		for _, s := range e.Targets.InScope {
-			if isExcludedAssetType(s.Type) {
-				continue
-			}
-			candidates = append(candidates, s.Target)
+		name := strings.TrimSpace(e.Name)
+		if name == "" {
+			name = handle
 		}
-		fallbackURL := "https://yeswehack.com/programs/" + url.PathEscape(strings.TrimSpace(e.ID))
-		if item, ok := makeProgramSummary(e.ID, e.Name, fallbackURL, fallbackURL, e.MaxBounty > 0, collectTargets(candidates, true)); ok {
-			items = append(items, item)
+		u := sanitizeProgramURL(e.URL)
+		if u == "" {
+			u = spec.BuildURL(handle)
 		}
+		items = append(items, HackerOneProgramSummary{
+			Handle:         handle,
+			Name:           name,
+			URL:            u,
+			OffersBounties: e.OffersBounties || e.MaxPayout > 0 || hasPositiveMaxBounty(e.MaxBounty),
+			Targets:        targets,
+		})
 	}
 	return items, nil
 }
 
-func makeProgramSummary(handle, name, rawURL, fallbackURL string, offersBounties bool, targets []string) (HackerOneProgramSummary, bool) {
-	handle = strings.TrimSpace(handle)
-	if !isValidProgramHandle(handle) || len(targets) == 0 {
-		return HackerOneProgramSummary{}, false
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
 	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = handle
+	return ""
+}
+
+func hasPositiveMaxBounty(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
 	}
-	u := sanitizeProgramURL(rawURL)
-	if u == "" {
-		u = fallbackURL
+	var num float64
+	if err := json.Unmarshal(raw, &num); err == nil {
+		return num > 0
 	}
-	return HackerOneProgramSummary{
-		Handle:         handle,
-		Name:           name,
-		URL:            u,
-		OffersBounties: offersBounties,
-		Targets:        targets,
-	}, true
+	var obj struct {
+		Value float64 `json:"value"`
+	}
+	return json.Unmarshal(raw, &obj) == nil && obj.Value > 0
 }
 
 func collectTargets(candidates []string, requireDomainOrURL bool) []string {
