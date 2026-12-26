@@ -1636,17 +1636,17 @@ body {
         background: var(--gs-hover);
     }
 
-    .el-button--primary {
+    .el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
         background: var(--gs-dark-primary-strong);
         border-color: var(--gs-dark-primary-strong);
     }
 
-    .el-button--success {
+    .el-button--success:not(.is-plain):not(.is-link):not(.is-text) {
         background: var(--gs-dark-success);
         border-color: var(--gs-dark-success);
     }
 
-    .el-button--danger {
+    .el-button--danger:not(.is-plain):not(.is-link):not(.is-text) {
         background: var(--gs-dark-danger);
         border-color: var(--gs-dark-danger);
     }
@@ -2635,11 +2635,11 @@ body {
 
 
 /* ---- shadcn neutral 微调 ---- */
-html.dark .el-button--primary {
+html.dark .el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
     --el-color-white: var(--gs-bg-page);
 }
-html.dark .el-button--primary:hover,
-html.dark .el-button--primary:focus {
+html.dark .el-button--primary:not(.is-plain):not(.is-link):not(.is-text):hover,
+html.dark .el-button--primary:not(.is-plain):not(.is-link):not(.is-text):focus {
     color: var(--gs-bg-page);
 }
 .layout-cont .admin-box .el-table {
