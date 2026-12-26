@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	defaultHackerOneFeedURL = "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/hackerone_data.json"
+	bountyFeedBaseURL       = "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/"
+	defaultHackerOneFeedURL = bountyFeedBaseURL + "hackerone_data.json"
 	hackerOneAPIBaseURL     = "https://api.hackerone.com/v1/hackers"
 	h1FeedCacheTTL          = 15 * time.Minute
 
@@ -28,10 +29,10 @@ const (
 	h1MaxRuleNameLen    = 100
 	h1MaxRuleDescLen    = 300
 
-	h1CloudKeyPattern  = `(AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{16,22}|AKID[A-Za-z0-9]{32})`
-	h1SecretPattern    = `(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key|authorization)\s*[:=]\s*['"]?[^\s'"]{8,}`
-	h1GeneralPattern   = `(?i)(AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{16,22}|AKID[A-Za-z0-9]{32}|(secret|password|api[_-]?key|access[_-]?token)\s*[:=]\s*['"]?[^\s'"]{8,})`
-	h1PostmanPattern   = `(?i)(authorization|bearer|x-api-key|api[_-]?key|secret|token|password|AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{16,22})`
+	h1CloudKeyPattern = `(AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{16,22}|AKID[A-Za-z0-9]{32})`
+	h1SecretPattern   = `(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key|authorization)\s*[:=]\s*['"]?[^\s'"]{8,}`
+	h1GeneralPattern  = `(?i)(AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{16,22}|AKID[A-Za-z0-9]{32}|(secret|password|api[_-]?key|access[_-]?token)\s*[:=]\s*['"]?[^\s'"]{8,})`
+	h1PostmanPattern  = `(?i)(authorization|bearer|x-api-key|api[_-]?key|secret|token|password|AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{16,22})`
 )
 
 type HackerOneProgramSummary struct {
@@ -43,38 +44,117 @@ type HackerOneProgramSummary struct {
 }
 
 type HackerOneImportRequest struct {
+	Platform  string   `json:"platform"`
 	Handle    string   `json:"handle"`
 	Providers []string `json:"providers"`
 	Preset    string   `json:"preset"`
 }
 
 type HackerOneImportResult struct {
-	Handle  string `json:"handle"`
-	Targets int    `json:"targets"`
-	Created int    `json:"created"`
-	Skipped int    `json:"skipped"`
+	Platform string `json:"platform,omitempty"`
+	Handle   string `json:"handle"`
+	Targets  int    `json:"targets"`
+	Created  int    `json:"created"`
+	Skipped  int    `json:"skipped"`
+}
+
+type bountyPlatformSpec struct {
+	ID          string
+	DisplayName string
+	NamePrefix  string
+	FeedURL     func() string
+	BuildURL    func(handle string) string
+	FetchLive   func(ctx context.Context, handle string) ([]string, error)
+}
+
+type feedCacheEntry struct {
+	items     []HackerOneProgramSummary
+	fetchedAt time.Time
+	url       string
 }
 
 var (
 	h1HTTPClient = &http.Client{Timeout: 25 * time.Second}
-	h1CacheMu    sync.Mutex
-	h1FeedCache  []HackerOneProgramSummary
-	h1CachedAt   time.Time
-	h1CachedURL  string
+	feedCacheMu  sync.Mutex
+	feedCache    = map[string]feedCacheEntry{}
 
-	h1ExcludedTypes = map[string]bool{
-		"CIDR": true, "IP_ADDRESS": true, "HARDWARE": true,
-		"APPLE_STORE_APP_ID": true, "GOOGLE_PLAY_APP_ID": true,
-		"DOWNLOADABLE_EXECUTABLES": true, "WINDOWS_APP_STORE_APP_ID": true,
+	excludedAssetTypes = map[string]bool{
+		"cidr": true, "ip_address": true, "iprange": true,
+		"hardware": true, "iot": true, "device": true, "network": true,
+		"android": true, "ios": true, "apple_store_app_id": true,
+		"google_play_app_id": true, "windows_app_store_app_id": true,
+		"downloadable_executables": true, "application": true,
+		"mobile-application": true, "mobile-application-android": true, "mobile-application-ios": true,
+	}
+	ignoredTargetHosts = map[string]bool{
+		"github.com": true, "gitlab.com": true, "hackerone.com": true,
+		"bugcrowd.com": true, "intigriti.com": true, "yeswehack.com": true,
 	}
 	h1ValidProviders = map[string]bool{
 		"github": true, "postman": true, "sourcegraph": true,
 		"gitlab": true, "github_issue": true, "gist": true, "domain": true,
 	}
+
+	bountyPlatforms = map[string]bountyPlatformSpec{
+		"hackerone": {
+			ID:          "hackerone",
+			DisplayName: "HackerOne",
+			NamePrefix:  "h1",
+			FeedURL: func() string {
+				if u := strings.TrimSpace(global.GVA_CONFIG.Search.BountyFeedURL); u != "" {
+					return u
+				}
+				return defaultHackerOneFeedURL
+			},
+			BuildURL:  hackerOneSubmitURL,
+			FetchLive: fetchHackerOneAPITargets,
+		},
+		"bugcrowd": {
+			ID:          "bugcrowd",
+			DisplayName: "Bugcrowd",
+			NamePrefix:  "bc",
+			FeedURL:     func() string { return bountyFeedBaseURL + "bugcrowd_data.json" },
+			BuildURL:    func(h string) string { return "https://bugcrowd.com/engagements/" + url.PathEscape(h) },
+		},
+		"intigriti": {
+			ID:          "intigriti",
+			DisplayName: "Intigriti",
+			NamePrefix:  "ig",
+			FeedURL:     func() string { return bountyFeedBaseURL + "intigriti_data.json" },
+			BuildURL:    func(h string) string { return "https://app.intigriti.com/programs/" + url.PathEscape(h) },
+		},
+		"yeswehack": {
+			ID:          "yeswehack",
+			DisplayName: "YesWeHack",
+			NamePrefix:  "ywh",
+			FeedURL:     func() string { return bountyFeedBaseURL + "yeswehack_data.json" },
+			BuildURL:    func(h string) string { return "https://yeswehack.com/programs/" + url.PathEscape(h) },
+		},
+	}
 )
 
+func resolveBountyPlatform(raw string) (bountyPlatformSpec, error) {
+	id := strings.ToLower(strings.TrimSpace(raw))
+	if id == "" {
+		id = "hackerone"
+	}
+	spec, ok := bountyPlatforms[id]
+	if !ok {
+		return bountyPlatformSpec{}, fmt.Errorf("暂不支持的众测平台: %s（支持 hackerone / bugcrowd / intigriti / yeswehack）", raw)
+	}
+	return spec, nil
+}
+
 func SearchHackerOnePrograms(ctx context.Context, query string, bountyOnly bool) ([]HackerOneProgramSummary, error) {
-	all, err := loadHackerOneFeed(ctx)
+	return SearchBountyPrograms(ctx, "hackerone", query, bountyOnly)
+}
+
+func SearchBountyPrograms(ctx context.Context, platform, query string, bountyOnly bool) ([]HackerOneProgramSummary, error) {
+	spec, err := resolveBountyPlatform(platform)
+	if err != nil {
+		return nil, err
+	}
+	all, err := loadPlatformFeed(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -102,12 +182,16 @@ func SearchHackerOnePrograms(ctx context.Context, query string, bountyOnly bool)
 }
 
 func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*HackerOneImportResult, error) {
+	spec, err := resolveBountyPlatform(req.Platform)
+	if err != nil {
+		return nil, err
+	}
 	handle := strings.TrimSpace(req.Handle)
 	if handle == "" {
-		return nil, errors.New("请提供 HackerOne 项目 handle")
+		return nil, fmt.Errorf("请提供 %s 项目 handle", spec.DisplayName)
 	}
 	if !isValidProgramHandle(handle) {
-		return nil, errors.New("无效的 HackerOne 项目 handle")
+		return nil, fmt.Errorf("无效的 %s 项目 handle", spec.DisplayName)
 	}
 	providers := normalizeImportProviders(req.Providers)
 	preset := strings.ToLower(strings.TrimSpace(req.Preset))
@@ -115,7 +199,7 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 		preset = "bounty"
 	}
 
-	targets, err := fetchHackerOneTargets(ctx, handle)
+	targets, programURL, err := fetchPlatformTargets(ctx, spec, handle)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +207,7 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 		return nil, fmt.Errorf("未找到 %s 的有效域名或代码 Scope", handle)
 	}
 
-	rules := buildHackerOneRules(handle, targets, providers, preset)
+	rules := buildProgramRules(spec, handle, programURL, targets, providers, preset)
 	created, skipped := 0, 0
 	for _, rule := range rules {
 		var existing model.Rule
@@ -141,26 +225,24 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 		created++
 	}
 	return &HackerOneImportResult{
-		Handle:  handle,
-		Targets: len(targets),
-		Created: created,
-		Skipped: skipped,
+		Platform: spec.ID,
+		Handle:   handle,
+		Targets:  len(targets),
+		Created:  created,
+		Skipped:  skipped,
 	}, nil
 }
 
-func loadHackerOneFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
-	feedURL := strings.TrimSpace(global.GVA_CONFIG.Search.BountyFeedURL)
-	if feedURL == "" {
-		feedURL = defaultHackerOneFeedURL
-	}
-	h1CacheMu.Lock()
-	if len(h1FeedCache) > 0 && h1CachedURL == feedURL && time.Since(h1CachedAt) < h1FeedCacheTTL {
-		out := make([]HackerOneProgramSummary, len(h1FeedCache))
-		copy(out, h1FeedCache)
-		h1CacheMu.Unlock()
+func loadPlatformFeed(ctx context.Context, spec bountyPlatformSpec) ([]HackerOneProgramSummary, error) {
+	feedURL := spec.FeedURL()
+	feedCacheMu.Lock()
+	if entry, ok := feedCache[spec.ID]; ok && entry.url == feedURL && time.Since(entry.fetchedAt) < h1FeedCacheTTL {
+		out := make([]HackerOneProgramSummary, len(entry.items))
+		copy(out, entry.items)
+		feedCacheMu.Unlock()
 		return out, nil
 	}
-	h1CacheMu.Unlock()
+	feedCacheMu.Unlock()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
@@ -169,27 +251,73 @@ func loadHackerOneFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
 	req.Header.Set("User-Agent", "GShark")
 	resp, err := h1HTTPClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("拉取 HackerOne 公开库失败: %w", err)
+		return nil, fmt.Errorf("拉取 %s 公开库失败: %w", spec.DisplayName, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("拉取 HackerOne 公开库返回 HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("拉取 %s 公开库返回 HTTP %d", spec.DisplayName, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return nil, err
 	}
 
+	items, err := parseBountyFeed(spec, body)
+	if err != nil {
+		return nil, err
+	}
+
+	feedCacheMu.Lock()
+	feedCache[spec.ID] = feedCacheEntry{items: items, fetchedAt: time.Now(), url: feedURL}
+	feedCacheMu.Unlock()
+	return items, nil
+}
+
+func fetchPlatformTargets(ctx context.Context, spec bountyPlatformSpec, handle string) ([]string, string, error) {
+	if spec.FetchLive != nil {
+		if targets, err := spec.FetchLive(ctx, handle); err == nil && len(targets) > 0 {
+			return targets, spec.BuildURL(handle), nil
+		}
+	}
+	feed, err := loadPlatformFeed(ctx, spec)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, p := range feed {
+		if strings.EqualFold(p.Handle, handle) {
+			u := p.URL
+			if spec.ID == "hackerone" || u == "" {
+				u = spec.BuildURL(handle)
+			}
+			return p.Targets, u, nil
+		}
+	}
+	if spec.ID == "hackerone" {
+		return nil, "", fmt.Errorf("未在 HackerOne 公开库找到项目 %q（私密项目需在系统配置填写 HackerOne API Token）", handle)
+	}
+	return nil, "", fmt.Errorf("未在 %s 公开库找到项目 %q", spec.DisplayName, handle)
+}
+
+func parseBountyFeed(spec bountyPlatformSpec, body []byte) ([]HackerOneProgramSummary, error) {
 	var raw []struct {
-		Handle          string `json:"handle"`
-		Name            string `json:"name"`
-		URL             string `json:"url"`
-		OffersBounties  bool   `json:"offers_bounties"`
-		SubmissionState string `json:"submission_state"`
+		Handle          string          `json:"handle"`
+		ID              string          `json:"id"`
+		Name            string          `json:"name"`
+		URL             string          `json:"url"`
+		OffersBounties  bool            `json:"offers_bounties"`
+		MaxPayout       float64         `json:"max_payout"`
+		MaxBounty       json.RawMessage `json:"max_bounty"`
+		SubmissionState string          `json:"submission_state"`
+		Status          string          `json:"status"`
+		Disabled        bool            `json:"disabled"`
 		Targets         struct {
 			InScope []struct {
-				AssetIdentifier       string `json:"asset_identifier"`
+				Type                  string `json:"type"`
 				AssetType             string `json:"asset_type"`
+				AssetIdentifier       string `json:"asset_identifier"`
+				URI                   string `json:"uri"`
+				Target                string `json:"target"`
+				Endpoint              string `json:"endpoint"`
 				EligibleForSubmission *bool  `json:"eligible_for_submission"`
 			} `json:"in_scope"`
 		} `json:"targets"`
@@ -198,78 +326,114 @@ func loadHackerOneFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
 		return nil, err
 	}
 
+	requireDomainOrURL := spec.ID != "hackerone"
 	items := make([]HackerOneProgramSummary, 0, len(raw))
-	for _, entry := range raw {
-		handle := strings.TrimSpace(entry.Handle)
-		if !isValidProgramHandle(handle) || (entry.SubmissionState != "" && !strings.EqualFold(entry.SubmissionState, "open")) {
+	for _, e := range raw {
+		if e.Disabled ||
+			(e.SubmissionState != "" && !strings.EqualFold(e.SubmissionState, "open")) ||
+			(e.Status != "" && !strings.EqualFold(e.Status, "open")) {
 			continue
 		}
-		seen := map[string]bool{}
-		targets := make([]string, 0)
-		for _, s := range entry.Targets.InScope {
-			if (s.EligibleForSubmission != nil && !*s.EligibleForSubmission) || h1ExcludedTypes[strings.ToUpper(strings.TrimSpace(s.AssetType))] {
+		handle := firstNonEmpty(e.Handle, e.ID, extractLastPathSegment(e.URL))
+		if !isValidProgramHandle(handle) {
+			continue
+		}
+		candidates := make([]string, 0, len(e.Targets.InScope))
+		for _, s := range e.Targets.InScope {
+			if (s.EligibleForSubmission != nil && !*s.EligibleForSubmission) || isExcludedAssetType(firstNonEmpty(s.AssetType, s.Type)) {
 				continue
 			}
-			if norm := normalizeH1Target(s.AssetIdentifier); norm != "" && !seen[norm] {
-				seen[norm] = true
-				targets = append(targets, norm)
-			}
+			candidates = append(candidates, firstNonEmpty(s.AssetIdentifier, s.URI, s.Endpoint, s.Target))
 		}
+		targets := collectTargets(candidates, requireDomainOrURL)
 		if len(targets) == 0 {
 			continue
 		}
-		name := strings.TrimSpace(entry.Name)
+		name := strings.TrimSpace(e.Name)
 		if name == "" {
 			name = handle
 		}
-		u := sanitizeProgramURL(entry.URL)
+		u := sanitizeProgramURL(e.URL)
 		if u == "" {
-			u = "https://hackerone.com/" + url.PathEscape(handle)
+			u = spec.BuildURL(handle)
 		}
 		items = append(items, HackerOneProgramSummary{
 			Handle:         handle,
 			Name:           name,
 			URL:            u,
-			OffersBounties: entry.OffersBounties,
+			OffersBounties: e.OffersBounties || e.MaxPayout > 0 || hasPositiveMaxBounty(e.MaxBounty),
 			Targets:        targets,
 		})
 	}
-
-	h1CacheMu.Lock()
-	h1FeedCache = items
-	h1CachedAt = time.Now()
-	h1CachedURL = feedURL
-	h1CacheMu.Unlock()
 	return items, nil
 }
 
-func fetchHackerOneTargets(ctx context.Context, handle string) ([]string, error) {
-	user := strings.TrimSpace(global.GVA_CONFIG.Search.HackerOneUsername)
-	token := strings.TrimSpace(global.GVA_CONFIG.Search.HackerOneToken)
-	if user != "" && token != "" {
-		if targets, err := fetchHackerOneAPITargets(ctx, user, token, handle); err == nil && len(targets) > 0 {
-			return targets, nil
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
 		}
 	}
-	feed, err := loadHackerOneFeed(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range feed {
-		if strings.EqualFold(p.Handle, handle) {
-			return p.Targets, nil
-		}
-	}
-	return nil, fmt.Errorf("未在 HackerOne 公开库找到项目 %q（私密项目需在系统配置填写 HackerOne API Token）", handle)
+	return ""
 }
 
-func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) ([]string, error) {
+func hasPositiveMaxBounty(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var num float64
+	if err := json.Unmarshal(raw, &num); err == nil {
+		return num > 0
+	}
+	var obj struct {
+		Value float64 `json:"value"`
+	}
+	return json.Unmarshal(raw, &obj) == nil && obj.Value > 0
+}
+
+func collectTargets(candidates []string, requireDomainOrURL bool) []string {
+	seen := map[string]bool{}
+	targets := make([]string, 0, len(candidates))
+	for _, raw := range candidates {
+		c := strings.TrimSpace(raw)
+		if requireDomainOrURL && !strings.Contains(c, ".") && !strings.Contains(c, "://") {
+			continue
+		}
+		if norm := normalizeH1Target(c); norm != "" && !seen[norm] {
+			seen[norm] = true
+			targets = append(targets, norm)
+		}
+	}
+	return targets
+}
+
+func isExcludedAssetType(assetType string) bool {
+	return excludedAssetTypes[strings.ToLower(strings.TrimSpace(assetType))]
+}
+
+func extractLastPathSegment(rawURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	parts := strings.FieldsFunc(strings.Trim(parsed.Path, "/"), func(r rune) bool { return r == '/' })
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(parts[len(parts)-1])
+}
+
+func fetchHackerOneAPITargets(ctx context.Context, handle string) ([]string, error) {
+	user := strings.TrimSpace(global.GVA_CONFIG.Search.HackerOneUsername)
+	token := strings.TrimSpace(global.GVA_CONFIG.Search.HackerOneToken)
+	if user == "" || token == "" {
+		return nil, errors.New("HackerOne credentials not configured")
+	}
 	if !isValidProgramHandle(handle) {
 		return nil, errors.New("invalid HackerOne program handle")
 	}
 	nextURL := fmt.Sprintf("%s/programs/%s/structured_scopes?page[size]=100", hackerOneAPIBaseURL, url.PathEscape(handle))
-	seen := map[string]bool{}
-	targets := make([]string, 0)
+	var candidates []string
 	for page := 0; page < 5 && nextURL != ""; page++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, nextURL, nil)
 		if err != nil {
@@ -303,23 +467,27 @@ func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) (
 		}
 		for _, item := range payload.Data {
 			a := item.Attributes
-			if (a.EligibleForSubmission != nil && !*a.EligibleForSubmission) || h1ExcludedTypes[strings.ToUpper(strings.TrimSpace(a.AssetType))] {
+			if (a.EligibleForSubmission != nil && !*a.EligibleForSubmission) || isExcludedAssetType(a.AssetType) {
 				continue
 			}
-			if norm := normalizeH1Target(a.AssetIdentifier); norm != "" && !seen[norm] {
-				seen[norm] = true
-				targets = append(targets, norm)
-			}
+			candidates = append(candidates, a.AssetIdentifier)
 		}
 		nextURL = strings.TrimSpace(payload.Links.Next)
 		if nextURL != "" && !strings.HasPrefix(nextURL, hackerOneAPIBaseURL) {
 			break
 		}
 	}
-	return targets, nil
+	return collectTargets(candidates, false), nil
 }
 
 func buildHackerOneRules(handle string, targets, providers []string, preset string) []model.Rule {
+	return buildProgramRules(bountyPlatforms["hackerone"], handle, hackerOneSubmitURL(handle), targets, providers, preset)
+}
+
+func buildProgramRules(spec bountyPlatformSpec, handle, programURL string, targets, providers []string, preset string) []model.Rule {
+	if programURL == "" {
+		programURL = spec.BuildURL(handle)
+	}
 	seen := map[string]bool{}
 	rules := make([]model.Rule, 0)
 	add := func(ruleType, target, suffix, content, pattern string) {
@@ -332,17 +500,17 @@ func buildHackerOneRules(handle string, targets, providers []string, preset stri
 			return
 		}
 		seen[key] = true
-		name := fmt.Sprintf("h1-%s:%s:%s:%s", handle, target, ruleType, suffix)
-		desc := fmt.Sprintf("HackerOne %s (%s)", handle, target)
+		name := fmt.Sprintf("%s-%s:%s:%s:%s", spec.NamePrefix, handle, target, ruleType, suffix)
+		desc := fmt.Sprintf("%s %s (%s)", spec.DisplayName, handle, target)
 		rules = append(rules, model.Rule{
 			RuleType:       ruleType,
 			Name:           truncateRunes(name, h1MaxRuleNameLen),
 			Content:        content,
 			Desc:           truncateRunes(desc, h1MaxRuleDescLen),
 			MatchPattern:   pattern,
-			BountyPlatform: "hackerone",
+			BountyPlatform: spec.ID,
 			ProgramHandle:  truncateRunes(handle, 100),
-			ProgramURL:     truncateRunes(hackerOneSubmitURL(handle), 300),
+			ProgramURL:     truncateRunes(programURL, 300),
 			Status:         true,
 		})
 	}
@@ -461,12 +629,17 @@ func normalizeH1Target(raw string) string {
 		}
 	}
 	s = strings.TrimSpace(s)
-	if len(s) < 2 || len(s) > 80 || strings.ContainsAny(s, " \t\r\n*<>") {
+	if len(s) < 2 || len(s) > 80 || strings.ContainsAny(s, " \t\r\n*<>#") {
 		return ""
+	}
+	for _, r := range s {
+		if r > 127 {
+			return ""
+		}
 	}
 	if strings.Contains(s, ".") && !strings.Contains(s, "/") {
 		s = strings.ToLower(s)
-		if s == "github.com" || s == "gitlab.com" || s == "hackerone.com" {
+		if ignoredTargetHosts[s] {
 			return ""
 		}
 	}
