@@ -126,11 +126,12 @@ func SwitchRuleStatus(c *gin.Context) {
 }
 
 func SearchHackerOne(c *gin.Context) {
+	platform := c.DefaultQuery("platform", "hackerone")
 	query := c.Query("query")
 	bountyOnly := c.DefaultQuery("bountyOnly", "true") != "false"
-	list, err := service.SearchHackerOnePrograms(c.Request.Context(), query, bountyOnly)
+	list, err := service.SearchBountyPrograms(c.Request.Context(), platform, query, bountyOnly)
 	if err != nil {
-		global.GVA_LOG.Error("查询 HackerOne 项目失败", zap.Error(err))
+		global.GVA_LOG.Error("查询众测项目失败", zap.Error(err))
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -144,7 +145,7 @@ func ImportHackerOne(c *gin.Context) {
 	}
 	res, err := service.ImportHackerOneRules(c.Request.Context(), req)
 	if err != nil {
-		global.GVA_LOG.Error("导入 HackerOne 规则失败", zap.Error(err))
+		global.GVA_LOG.Error("导入众测规则失败", zap.Error(err))
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

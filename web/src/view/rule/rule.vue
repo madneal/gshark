@@ -37,7 +37,7 @@
           </el-upload>
         </el-form-item>
         <el-form-item>
-          <el-button @click="openH1Dialog">从 HackerOne 导入</el-button>
+          <el-button @click="openH1Dialog">导入众测规则</el-button>
         </el-form-item>
         <el-form-item>
           <el-link
@@ -200,14 +200,20 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="h1DialogVisible" title="从 HackerOne 导入规则" width="600px">
+    <el-dialog v-model="h1DialogVisible" title="导入众测规则" width="600px">
       <el-form label-width="95px">
+        <el-form-item label="众测平台">
+          <el-radio-group v-model="h1Form.platform" @change="onImportPlatformChange">
+            <el-radio value="hackerone">HackerOne</el-radio>
+            <el-radio value="bugcrowd">Bugcrowd</el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="搜索项目">
           <div class="h1-search-row">
             <el-input
               v-model="h1Query"
               clearable
-              placeholder="输入项目名、handle 或域名，如 shopify"
+              :placeholder="h1Form.platform === 'bugcrowd' ? '输入项目名、handle 或域名，如 openai、atlassian' : '输入项目名、handle 或域名，如 shopify'"
               @keyup.enter="searchH1"
             />
             <el-checkbox v-model="h1BountyOnly" @change="searchH1">仅赏金</el-checkbox>
@@ -229,7 +235,10 @@
           </div>
         </el-form-item>
         <el-form-item label="Handle" required>
-          <el-input v-model="h1Form.handle" placeholder="可直接输入公开或私密项目的 HackerOne handle" />
+          <el-input
+            v-model="h1Form.handle"
+            :placeholder="h1Form.platform === 'bugcrowd' ? '可直接输入 Bugcrowd engagement slug，如 openai' : '可直接输入公开或私密项目的 HackerOne handle'"
+          />
         </el-form-item>
         <el-form-item label="扫描源">
           <el-checkbox-group v-model="h1Form.providers">
@@ -287,6 +296,7 @@ export default {
       h1Importing: false,
       h1Results: [],
       h1Form: {
+        platform: "hackerone",
         handle: "",
         providers: ["github", "postman"],
         preset: "bounty",
@@ -342,10 +352,16 @@ export default {
       }
       return "";
     },
-    buildHackerOneProgramUrl(handle) {
+    buildProgramUrl(platform, handle) {
       const trimmed = String(handle || "").trim();
       if (!trimmed) return "";
-      return `https://hackerone.com/${encodeURIComponent(trimmed)}/reports/new`;
+      if (platform === "hackerone") {
+        return `https://hackerone.com/${encodeURIComponent(trimmed)}/reports/new`;
+      }
+      if (platform === "bugcrowd") {
+        return `https://bugcrowd.com/engagements/${encodeURIComponent(trimmed)}`;
+      }
+      return "";
     },
     async switchStatus(id, status) {
       status = status ? 1 : 0;
@@ -401,10 +417,10 @@ export default {
       if (res.code === 0) {
         this.formData = res.data.rule;
         this.formData.ruleType = this.formData.ruleType.split(",");
-        const expectedAuto =
-          this.formData.bountyPlatform === "hackerone"
-            ? this.buildHackerOneProgramUrl(this.formData.programHandle)
-            : "";
+        const expectedAuto = this.buildProgramUrl(
+          this.formData.bountyPlatform,
+          this.formData.programHandle
+        );
         this.lastAutoProgramUrl =
           expectedAuto && (this.formData.programUrl || "").trim() === expectedAuto
             ? expectedAuto
@@ -432,9 +448,9 @@ export default {
       const handle = (this.formData.programHandle || "").trim();
       const canAutoFill =
         !currentUrl || (this.lastAutoProgramUrl && currentUrl === this.lastAutoProgramUrl);
-      if (this.formData.bountyPlatform === "hackerone" && handle) {
+      const nextUrl = this.buildProgramUrl(this.formData.bountyPlatform, handle);
+      if (nextUrl) {
         if (canAutoFill) {
-          const nextUrl = this.buildHackerOneProgramUrl(handle);
           this.formData.programUrl = nextUrl;
           this.lastAutoProgramUrl = nextUrl;
         }
@@ -489,10 +505,19 @@ export default {
         this.searchH1();
       }
     },
+    onImportPlatformChange() {
+      this.h1Form.handle = "";
+      this.h1Results = [];
+      this.searchH1();
+    },
     async searchH1() {
       this.h1Searching = true;
       try {
-        const res = await searchHackerOne({ query: this.h1Query, bountyOnly: this.h1BountyOnly });
+        const res = await searchHackerOne({
+          platform: this.h1Form.platform,
+          query: this.h1Query,
+          bountyOnly: this.h1BountyOnly,
+        });
         if (res.code === 0) {
           this.h1Results = res.data.list || [];
         }
@@ -502,7 +527,7 @@ export default {
     },
     async submitH1Import() {
       if (!this.h1Form.handle.trim()) {
-        this.$message.warning("请选择或输入 HackerOne handle");
+        this.$message.warning("请选择或输入项目 handle");
         return;
       }
       this.h1Importing = true;

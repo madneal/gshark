@@ -21,6 +21,7 @@ import (
 
 const (
 	defaultHackerOneFeedURL = "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/hackerone_data.json"
+	defaultBugcrowdFeedURL  = "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/bugcrowd_data.json"
 	hackerOneAPIBaseURL     = "https://api.hackerone.com/v1/hackers"
 	h1FeedCacheTTL          = 15 * time.Minute
 
@@ -43,16 +44,18 @@ type HackerOneProgramSummary struct {
 }
 
 type HackerOneImportRequest struct {
+	Platform  string   `json:"platform"`
 	Handle    string   `json:"handle"`
 	Providers []string `json:"providers"`
 	Preset    string   `json:"preset"`
 }
 
 type HackerOneImportResult struct {
-	Handle  string `json:"handle"`
-	Targets int    `json:"targets"`
-	Created int    `json:"created"`
-	Skipped int    `json:"skipped"`
+	Platform string `json:"platform,omitempty"`
+	Handle   string `json:"handle"`
+	Targets  int    `json:"targets"`
+	Created  int    `json:"created"`
+	Skipped  int    `json:"skipped"`
 }
 
 var (
@@ -61,11 +64,17 @@ var (
 	h1FeedCache  []HackerOneProgramSummary
 	h1CachedAt   time.Time
 	h1CachedURL  string
+	bcFeedCache  []HackerOneProgramSummary
+	bcCachedAt   time.Time
 
 	h1ExcludedTypes = map[string]bool{
 		"CIDR": true, "IP_ADDRESS": true, "HARDWARE": true,
 		"APPLE_STORE_APP_ID": true, "GOOGLE_PLAY_APP_ID": true,
 		"DOWNLOADABLE_EXECUTABLES": true, "WINDOWS_APP_STORE_APP_ID": true,
+	}
+	bcExcludedTypes = map[string]bool{
+		"android": true, "ios": true, "hardware": true,
+		"iot": true, "ip_address": true, "network": true,
 	}
 	h1ValidProviders = map[string]bool{
 		"github": true, "postman": true, "sourcegraph": true,
@@ -73,8 +82,32 @@ var (
 	}
 )
 
+func normalizeImportPlatform(raw string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	if p == "" || p == "hackerone" {
+		return "hackerone", nil
+	}
+	if p == "bugcrowd" {
+		return "bugcrowd", nil
+	}
+	return "", fmt.Errorf("暂不支持的众测平台: %s（目前支持 hackerone / bugcrowd）", raw)
+}
+
 func SearchHackerOnePrograms(ctx context.Context, query string, bountyOnly bool) ([]HackerOneProgramSummary, error) {
-	all, err := loadHackerOneFeed(ctx)
+	return SearchBountyPrograms(ctx, "hackerone", query, bountyOnly)
+}
+
+func SearchBountyPrograms(ctx context.Context, platform, query string, bountyOnly bool) ([]HackerOneProgramSummary, error) {
+	normPlatform, err := normalizeImportPlatform(platform)
+	if err != nil {
+		return nil, err
+	}
+	var all []HackerOneProgramSummary
+	if normPlatform == "bugcrowd" {
+		all, err = loadBugcrowdFeed(ctx)
+	} else {
+		all, err = loadHackerOneFeed(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -102,12 +135,16 @@ func SearchHackerOnePrograms(ctx context.Context, query string, bountyOnly bool)
 }
 
 func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*HackerOneImportResult, error) {
+	platform, err := normalizeImportPlatform(req.Platform)
+	if err != nil {
+		return nil, err
+	}
 	handle := strings.TrimSpace(req.Handle)
 	if handle == "" {
-		return nil, errors.New("请提供 HackerOne 项目 handle")
+		return nil, fmt.Errorf("请提供 %s 项目 handle", platformDisplayName(platform))
 	}
 	if !isValidProgramHandle(handle) {
-		return nil, errors.New("无效的 HackerOne 项目 handle")
+		return nil, fmt.Errorf("无效的 %s 项目 handle", platformDisplayName(platform))
 	}
 	providers := normalizeImportProviders(req.Providers)
 	preset := strings.ToLower(strings.TrimSpace(req.Preset))
@@ -115,7 +152,14 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 		preset = "bounty"
 	}
 
-	targets, err := fetchHackerOneTargets(ctx, handle)
+	var targets []string
+	var programURL string
+	if platform == "bugcrowd" {
+		targets, programURL, err = fetchBugcrowdTargets(ctx, handle)
+	} else {
+		targets, err = fetchHackerOneTargets(ctx, handle)
+		programURL = hackerOneSubmitURL(handle)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +167,7 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 		return nil, fmt.Errorf("未找到 %s 的有效域名或代码 Scope", handle)
 	}
 
-	rules := buildHackerOneRules(handle, targets, providers, preset)
+	rules := buildProgramRules(platform, handle, programURL, targets, providers, preset)
 	created, skipped := 0, 0
 	for _, rule := range rules {
 		var existing model.Rule
@@ -141,11 +185,148 @@ func ImportHackerOneRules(ctx context.Context, req HackerOneImportRequest) (*Hac
 		created++
 	}
 	return &HackerOneImportResult{
-		Handle:  handle,
-		Targets: len(targets),
-		Created: created,
-		Skipped: skipped,
+		Platform: platform,
+		Handle:   handle,
+		Targets:  len(targets),
+		Created:  created,
+		Skipped:  skipped,
 	}, nil
+}
+
+func platformDisplayName(platform string) string {
+	if platform == "bugcrowd" {
+		return "Bugcrowd"
+	}
+	return "HackerOne"
+}
+
+func bugcrowdProgramURL(handle string) string {
+	return "https://bugcrowd.com/engagements/" + url.PathEscape(handle)
+}
+
+func extractBugcrowdHandle(rawURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	parts := strings.FieldsFunc(strings.Trim(parsed.Path, "/"), func(r rune) bool { return r == '/' })
+	if len(parts) == 0 {
+		return ""
+	}
+	handle := strings.TrimSpace(parts[len(parts)-1])
+	if !isValidProgramHandle(handle) {
+		return ""
+	}
+	return handle
+}
+
+func loadBugcrowdFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
+	h1CacheMu.Lock()
+	if len(bcFeedCache) > 0 && time.Since(bcCachedAt) < h1FeedCacheTTL {
+		out := make([]HackerOneProgramSummary, len(bcFeedCache))
+		copy(out, bcFeedCache)
+		h1CacheMu.Unlock()
+		return out, nil
+	}
+	h1CacheMu.Unlock()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, defaultBugcrowdFeedURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "GShark")
+	resp, err := h1HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("拉取 Bugcrowd 公开库失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("拉取 Bugcrowd 公开库返回 HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+
+	var raw []struct {
+		Name      string  `json:"name"`
+		URL       string  `json:"url"`
+		MaxPayout float64 `json:"max_payout"`
+		Targets   struct {
+			InScope []struct {
+				Type   string `json:"type"`
+				Target string `json:"target"`
+				URI    string `json:"uri"`
+			} `json:"in_scope"`
+		} `json:"targets"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
+	}
+
+	items := make([]HackerOneProgramSummary, 0, len(raw))
+	for _, entry := range raw {
+		handle := extractBugcrowdHandle(entry.URL)
+		if handle == "" {
+			continue
+		}
+		seen := map[string]bool{}
+		targets := make([]string, 0)
+		for _, s := range entry.Targets.InScope {
+			if bcExcludedTypes[strings.ToLower(strings.TrimSpace(s.Type))] {
+				continue
+			}
+			candidate := strings.TrimSpace(s.URI)
+			if candidate == "" {
+				candidate = strings.TrimSpace(s.Target)
+			}
+			// Skip prose labels (e.g. "Other", "Zendesk AI") or redacted blocks without domain/URL structure.
+			if !strings.Contains(candidate, ".") && !strings.Contains(candidate, "://") {
+				continue
+			}
+			if norm := normalizeH1Target(candidate); norm != "" && !seen[norm] {
+				seen[norm] = true
+				targets = append(targets, norm)
+			}
+		}
+		if len(targets) == 0 {
+			continue
+		}
+		name := strings.TrimSpace(entry.Name)
+		if name == "" {
+			name = handle
+		}
+		u := sanitizeProgramURL(entry.URL)
+		if u == "" {
+			u = bugcrowdProgramURL(handle)
+		}
+		items = append(items, HackerOneProgramSummary{
+			Handle:         handle,
+			Name:           name,
+			URL:            u,
+			OffersBounties: entry.MaxPayout > 0,
+			Targets:        targets,
+		})
+	}
+
+	h1CacheMu.Lock()
+	bcFeedCache = items
+	bcCachedAt = time.Now()
+	h1CacheMu.Unlock()
+	return items, nil
+}
+
+func fetchBugcrowdTargets(ctx context.Context, handle string) ([]string, string, error) {
+	feed, err := loadBugcrowdFeed(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, p := range feed {
+		if strings.EqualFold(p.Handle, handle) {
+			return p.Targets, p.URL, nil
+		}
+	}
+	return nil, "", fmt.Errorf("未在 Bugcrowd 公开库找到项目 %q", handle)
 }
 
 func loadHackerOneFeed(ctx context.Context) ([]HackerOneProgramSummary, error) {
@@ -320,6 +501,21 @@ func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) (
 }
 
 func buildHackerOneRules(handle string, targets, providers []string, preset string) []model.Rule {
+	return buildProgramRules("hackerone", handle, hackerOneSubmitURL(handle), targets, providers, preset)
+}
+
+func buildProgramRules(platform, handle, programURL string, targets, providers []string, preset string) []model.Rule {
+	namePrefix := "h1"
+	descPrefix := "HackerOne"
+	if platform == "bugcrowd" {
+		namePrefix = "bc"
+		descPrefix = "Bugcrowd"
+		if programURL == "" {
+			programURL = bugcrowdProgramURL(handle)
+		}
+	} else if programURL == "" {
+		programURL = hackerOneSubmitURL(handle)
+	}
 	seen := map[string]bool{}
 	rules := make([]model.Rule, 0)
 	add := func(ruleType, target, suffix, content, pattern string) {
@@ -332,17 +528,17 @@ func buildHackerOneRules(handle string, targets, providers []string, preset stri
 			return
 		}
 		seen[key] = true
-		name := fmt.Sprintf("h1-%s:%s:%s:%s", handle, target, ruleType, suffix)
-		desc := fmt.Sprintf("HackerOne %s (%s)", handle, target)
+		name := fmt.Sprintf("%s-%s:%s:%s:%s", namePrefix, handle, target, ruleType, suffix)
+		desc := fmt.Sprintf("%s %s (%s)", descPrefix, handle, target)
 		rules = append(rules, model.Rule{
 			RuleType:       ruleType,
 			Name:           truncateRunes(name, h1MaxRuleNameLen),
 			Content:        content,
 			Desc:           truncateRunes(desc, h1MaxRuleDescLen),
 			MatchPattern:   pattern,
-			BountyPlatform: "hackerone",
+			BountyPlatform: platform,
 			ProgramHandle:  truncateRunes(handle, 100),
-			ProgramURL:     truncateRunes(hackerOneSubmitURL(handle), 300),
+			ProgramURL:     truncateRunes(programURL, 300),
 			Status:         true,
 		})
 	}
@@ -461,12 +657,17 @@ func normalizeH1Target(raw string) string {
 		}
 	}
 	s = strings.TrimSpace(s)
-	if len(s) < 2 || len(s) > 80 || strings.ContainsAny(s, " \t\r\n*<>") {
+	if len(s) < 2 || len(s) > 80 || strings.ContainsAny(s, " \t\r\n*<>#") {
 		return ""
+	}
+	for _, r := range s {
+		if r > 127 {
+			return ""
+		}
 	}
 	if strings.Contains(s, ".") && !strings.Contains(s, "/") {
 		s = strings.ToLower(s)
-		if s == "github.com" || s == "gitlab.com" || s == "hackerone.com" {
+		if s == "github.com" || s == "gitlab.com" || s == "hackerone.com" || s == "bugcrowd.com" {
 			return ""
 		}
 	}
