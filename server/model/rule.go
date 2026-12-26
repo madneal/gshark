@@ -7,6 +7,8 @@ import (
 const (
 	RuleTypeGitHubRepository       = "github_repository"
 	RuleTypeGitHubRepositoryLegacy = "repository"
+	RuleTypeNpm                    = "npm"
+	RuleTypePyPI                   = "pypi"
 )
 
 type Rule struct {
