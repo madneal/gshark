@@ -40,13 +40,16 @@
           <el-button @click="openH1Dialog">众测项目导入</el-button>
         </el-form-item>
         <el-form-item>
-          <el-link
-            href="https://github.com/madneal/gshark/blob/master/template.csv"
+          <el-button
+            tag="a"
+            link
             type="primary"
+            href="https://github.com/madneal/gshark/blob/master/template.csv"
             target="_blank"
+            rel="noopener noreferrer"
           >
             规则导入模板
-          </el-link>
+          </el-button>
         </el-form-item>
       </el-form>
     </div>
