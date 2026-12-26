@@ -100,7 +100,7 @@ var pairedKeyDetectors = []pairedKeyDetector{
 	},
 	{
 		provider:       "coupang",
-		contextPattern: regexp.MustCompile(`(?i)(?:api-gateway\.coupang\.com|coupang)`),
+		contextPattern: regexp.MustCompile(`(?i)coupang`),
 		idPattern:      regexp.MustCompile(`(?i)(?:coupang[_-]?)?access[_-]?key[\s"'` + "`" + `]*[:=][\s"'` + "`" + `]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[^0-9a-f-]|$)`),
 		secretPattern:  regexp.MustCompile(`(?i)(?:coupang[_-]?)?secret[_-]?key[\s"'` + "`" + `]*[:=][\s"'` + "`" + `]*([0-9a-f]{40})(?:[^0-9a-f]|$)`),
 	},
@@ -717,8 +717,13 @@ func validateCoupangKey(ctx context.Context, accessKey, secretKey string) (KeyVa
 		}
 		return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, fmt.Errorf("unexpected Coupang API response: HTTP %d", resp.StatusCode)
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+	if resp.StatusCode == http.StatusUnauthorized {
 		return KeyValidationResult{Status: ValidationInvalid, Provider: "coupang"}, nil
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		// 403 may indicate a valid Wing/Seller or IP-restricted key without
+		// affiliate API permission; skip instead of falsely discarding it.
+		return KeyValidationResult{Status: ValidationSkipped, Provider: "coupang"}, nil
 	}
 	return KeyValidationResult{Status: ValidationDeferred, Provider: "coupang"}, fmt.Errorf("Coupang API returned HTTP %d", resp.StatusCode)
 }
