@@ -32,12 +32,12 @@
             :on-success="uploadSuccess"
           >
             <template #trigger>
-              <el-button>规则导入</el-button>
+              <el-button>CSV 导入</el-button>
             </template>
           </el-upload>
         </el-form-item>
         <el-form-item>
-          <el-button @click="openH1Dialog">导入众测规则</el-button>
+          <el-button @click="openH1Dialog">众测项目导入</el-button>
         </el-form-item>
         <el-form-item>
           <el-link
@@ -200,7 +200,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="h1DialogVisible" title="导入众测规则" width="600px">
+    <el-dialog v-model="h1DialogVisible" title="众测项目导入" width="600px">
       <el-form label-width="95px">
         <el-form-item label="众测平台">
           <el-radio-group v-model="h1Form.platform" @change="onImportPlatformChange">
