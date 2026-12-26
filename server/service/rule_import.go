@@ -107,7 +107,7 @@ var (
 				return defaultHackerOneFeedURL
 			},
 			BuildURL:  hackerOneSubmitURL,
-			FetchLive: fetchHackerOneLiveTargets,
+			FetchLive: fetchHackerOneAPITargets,
 		},
 		"bugcrowd": {
 			ID:          "bugcrowd",
@@ -423,16 +423,12 @@ func extractLastPathSegment(rawURL string) string {
 	return strings.TrimSpace(parts[len(parts)-1])
 }
 
-func fetchHackerOneLiveTargets(ctx context.Context, handle string) ([]string, error) {
+func fetchHackerOneAPITargets(ctx context.Context, handle string) ([]string, error) {
 	user := strings.TrimSpace(global.GVA_CONFIG.Search.HackerOneUsername)
 	token := strings.TrimSpace(global.GVA_CONFIG.Search.HackerOneToken)
 	if user == "" || token == "" {
 		return nil, errors.New("HackerOne credentials not configured")
 	}
-	return fetchHackerOneAPITargets(ctx, user, token, handle)
-}
-
-func fetchHackerOneAPITargets(ctx context.Context, user, token, handle string) ([]string, error) {
 	if !isValidProgramHandle(handle) {
 		return nil, errors.New("invalid HackerOne program handle")
 	}
