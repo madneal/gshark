@@ -321,6 +321,16 @@ func SaveSearchResultsWithStats(searchResults []model.SearchResult, matchPattern
 		result.ValidationStatus = validation.Status
 		result.ValidationDetail = truncateRunes(validation.Detail, 300)
 
+		if result.ValidationStatus != ValidationValid {
+			if noisy, reason := isLikelyNoiseFinding(result); noisy {
+				stats.ContextFiltered++
+				global.GVA_LOG.Debug("pre-AI local filter skipped noisy finding",
+					zap.String("repo", result.Repo), zap.String("path", result.Path),
+					zap.String("reason", reason))
+				continue
+			}
+		}
+
 		if global.GVA_CONFIG.System.AiAnalysisEnabled {
 			analysis, err := AnalyzeSearchResult(result)
 			if err != nil {
@@ -371,4 +381,54 @@ func SaveSearchResultPointersWithStats(searchResults []*model.SearchResult, keyw
 		results = append(results, *result)
 	}
 	return SaveSearchResultsWithStats(results, matchPatterns...)
+}
+
+var (
+	noisyPathSuffixes = []string{
+		"_test.go", ".test.ts", ".test.tsx", ".test.js", ".test.jsx",
+		".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx",
+		".example", ".sample",
+	}
+	noisyPathSegments = []string{
+		"/__tests__/", "/testdata/", "/fixtures/", "/mocks/",
+	}
+	noisySnippetLiterals = []string{
+		"AKIAIOSFODNN7EXAMPLE",
+		"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		"EXAMPLE_NOT_A_REAL_SECRET",
+	}
+)
+
+// isLikelyNoiseFinding is a conservative Tier-0 local pre-filter run before AI
+// analysis to drop obvious test fixtures, example files, and known dummy keys
+// at zero token cost. Verified live keys are never passed here.
+func isLikelyNoiseFinding(result model.SearchResult) (bool, string) {
+	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(result.Path), "\\", "/"))
+	if p != "" {
+		base := p
+		if idx := strings.LastIndex(p, "/"); idx >= 0 {
+			base = p[idx+1:]
+		}
+		if base == "readme.md" {
+			return true, "readme"
+		}
+		for _, suffix := range noisyPathSuffixes {
+			if strings.HasSuffix(p, suffix) {
+				return true, "test_or_example_path"
+			}
+		}
+		padded := "/" + strings.TrimPrefix(p, "/")
+		for _, seg := range noisyPathSegments {
+			if strings.Contains(padded, seg) {
+				return true, "test_fixture_dir"
+			}
+		}
+	}
+	snippet := extractSearchResultSnippet(result)
+	for _, literal := range noisySnippetLiterals {
+		if strings.Contains(snippet, literal) {
+			return true, "known_dummy_key"
+		}
+	}
+	return false, ""
 }

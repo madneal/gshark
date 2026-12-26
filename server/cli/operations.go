@@ -300,9 +300,29 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 	reportCmd.Flags().IntVar(&reportWeaknessID, "weakness-id", 0, "Optional HackerOne weakness_id")
 	reportCmd.Flags().BoolVar(&reportSubmit, "submit", false, "Submit the drafted report directly to HackerOne")
 	results.AddCommand(reportCmd)
+	results.AddCommand(&cobra.Command{
+		Use:   "ignore-repo REPO",
+		Short: "Blacklist a repository and ignore all its existing findings",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repo := strings.TrimSpace(args[0])
+			if repo == "" {
+				return fmt.Errorf("repository name is required")
+			}
+			c, err := prepare(cmd)
+			if err != nil {
+				return err
+			}
+			data, err := c.Mutate(cmd.Context(), http.MethodPost, "searchResult/ignoreRepo", map[string]interface{}{"repo": repo})
+			if err != nil {
+				return err
+			}
+			return emit(cmd, data)
+		},
+	})
 	for _, action := range []string{"enable", "disable"} {
-		findGroup(root, "rules").AddCommand(&cobra.Command{Use: action + " ID", Short: strings.Title(action) + " a rule", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := positiveID(args[0])
+		findGroup(root, "rules").AddCommand(&cobra.Command{Use: action + " ID [ID...]", Short: strings.Title(action) + " one or more rules", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			ids, err := parseIDs(args)
 			if err != nil {
 				return err
 			}
@@ -314,11 +334,15 @@ func addOperations(root *cobra.Command, connect connector, output *string) {
 			if action == "enable" {
 				status = 1
 			}
-			data, err := c.Mutate(cmd.Context(), http.MethodPost, "rule/switchRuleStatus", map[string]interface{}{"ID": id, "status": status})
-			if err != nil {
-				return err
+			var lastData json.RawMessage
+			for _, id := range ids {
+				data, err := c.Mutate(cmd.Context(), http.MethodPost, "rule/switchRuleStatus", map[string]interface{}{"ID": id, "status": status})
+				if err != nil {
+					return fmt.Errorf("%s rule %d: %w", action, id, err)
+				}
+				lastData = data
 			}
-			return emit(cmd, data)
+			return emit(cmd, lastData)
 		}})
 	}
 	results.AddCommand(exportCommand(prepare))
