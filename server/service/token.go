@@ -10,12 +10,10 @@ import (
 )
 
 func resolveTokenUsername(token *model.Token) {
-	if token.Type != "github" {
-		token.Username = ""
-		return
+	if token.Type == "github" {
+		user, _, _ := github.NewClient(nil).WithAuthToken(token.Content).Users.Get(context.Background(), "")
+		token.Username = user.GetLogin()
 	}
-	user, _, _ := github.NewClient(nil).WithAuthToken(token.Content).Users.Get(context.Background(), "")
-	token.Username = user.GetLogin()
 }
 
 func CreateToken(token model.Token) (err error) {
