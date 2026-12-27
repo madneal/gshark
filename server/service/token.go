@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/google/go-github/v57/github"
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/model"
 	"github.com/madneal/gshark/model/request"
@@ -11,20 +12,15 @@ import (
 
 func resolveTokenUsername(token *model.Token) {
 	token.Username = ""
-	provider := strings.ToLower(strings.TrimSpace(token.Type))
 	content := strings.TrimSpace(token.Content)
-	if provider == "" || content == "" {
+	if !strings.EqualFold(strings.TrimSpace(token.Type), "github") || content == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), keyValidationTimeout)
 	defer cancel()
-	res, err := validateKey(ctx, detectedKey{provider: provider, value: content})
-	if err != nil || res.Status != ValidationValid {
-		return
-	}
-	if name, ok := strings.CutPrefix(res.Detail, provider+":"); ok &&
-		name != "live_token" && name != "live_key" && name != "valid" {
-		token.Username = name
+	user, _, err := github.NewClient(nil).WithAuthToken(content).Users.Get(ctx, "")
+	if err == nil && user != nil {
+		token.Username = user.GetLogin()
 	}
 }
 
