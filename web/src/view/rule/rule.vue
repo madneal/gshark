@@ -254,6 +254,8 @@
             <el-checkbox value="github_issue">github_issue</el-checkbox>
             <el-checkbox value="gist">gist</el-checkbox>
             <el-checkbox value="domain">domain</el-checkbox>
+            <el-checkbox value="npm">npm</el-checkbox>
+            <el-checkbox value="pypi">pypi</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="规则模板">
@@ -335,6 +337,8 @@ export default {
         "sourcegraph",
         "domain",
         "postman",
+        "npm",
+        "pypi",
       ],
       typeLabels: {
         github: "github",
@@ -345,6 +349,8 @@ export default {
         sourcegraph: "sourcegraph",
         domain: "domain",
         postman: "postman",
+        npm: "npm 包",
+        pypi: "PyPI 包",
       },
     };
   },

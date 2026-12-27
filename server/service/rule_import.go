@@ -93,6 +93,7 @@ var (
 	h1ValidProviders = map[string]bool{
 		"github": true, "postman": true, "sourcegraph": true,
 		"gitlab": true, "github_issue": true, "gist": true, "domain": true,
+		"npm": true, "pypi": true,
 	}
 
 	bountyPlatforms = map[string]bountyPlatformSpec{
@@ -515,12 +516,20 @@ func buildProgramRules(spec bountyPlatformSpec, handle, programURL string, targe
 			Status:         true,
 		})
 	}
+	for _, p := range providers {
+		if p == "npm" || p == "pypi" {
+			add(p, handle, "pkg", handle, "")
+		}
+	}
 	for _, t := range targets {
 		quoted := t
 		if strings.ContainsAny(t, ".-/") {
 			quoted = `"` + t + `"`
 		}
 		for _, p := range providers {
+			if p == "npm" || p == "pypi" {
+				continue
+			}
 			if p == "domain" {
 				if strings.Contains(t, ".") && !strings.Contains(t, "/") {
 					add("domain", t, "dns", t, "")

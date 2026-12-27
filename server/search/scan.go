@@ -12,6 +12,7 @@ import (
 	"github.com/madneal/gshark/search/githubsearch"
 	"github.com/madneal/gshark/search/gitlabsearch"
 	"github.com/madneal/gshark/search/gobuster"
+	"github.com/madneal/gshark/search/pkgsearch"
 	"github.com/madneal/gshark/search/postman"
 	"github.com/madneal/gshark/search/sourcegraphsearch"
 	"github.com/madneal/gshark/service"
@@ -85,6 +86,8 @@ func scanTasks() []providerTask {
 		{name: "github", run: githubsearch.RunTask},
 		{name: "gobuster", run: gobuster.RunTask},
 		{name: "postman", run: postman.RunTask},
+		{name: "npm", run: pkgsearch.RunNpmTask},
+		{name: "pypi", run: pkgsearch.RunPyPITask},
 	}
 }
 
