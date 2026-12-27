@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"strings"
 
 	"github.com/google/go-github/v57/github"
 	"github.com/madneal/gshark/global"
@@ -12,14 +11,11 @@ import (
 
 func resolveTokenUsername(token *model.Token) {
 	token.Username = ""
-	content := strings.TrimSpace(token.Content)
-	if !strings.EqualFold(strings.TrimSpace(token.Type), "github") || content == "" {
+	if token.Type != "github" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), keyValidationTimeout)
-	defer cancel()
-	user, _, err := github.NewClient(nil).WithAuthToken(content).Users.Get(ctx, "")
-	if err == nil && user != nil {
+	user, _, err := github.NewClient(nil).WithAuthToken(token.Content).Users.Get(context.Background(), "")
+	if err == nil {
 		token.Username = user.GetLogin()
 	}
 }
