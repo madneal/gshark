@@ -1,12 +1,23 @@
 package service
 
 import (
+	"context"
+
+	"github.com/google/go-github/v57/github"
 	"github.com/madneal/gshark/global"
 	"github.com/madneal/gshark/model"
 	"github.com/madneal/gshark/model/request"
 )
 
+func resolveTokenUsername(token *model.Token) {
+	if token.Type == "github" {
+		user, _, _ := github.NewClient(nil).WithAuthToken(token.Content).Users.Get(context.Background(), "")
+		token.Username = user.GetLogin()
+	}
+}
+
 func CreateToken(token model.Token) (err error) {
+	resolveTokenUsername(&token)
 	return Create(&token)
 }
 
@@ -19,6 +30,7 @@ func DeleteTokenByIds(ids request.IdsReq) (err error) {
 }
 
 func UpdateToken(token model.Token) (err error) {
+	resolveTokenUsername(&token)
 	return Update(&token)
 }
 
