@@ -92,7 +92,7 @@ var (
 	}
 	h1ValidProviders = map[string]bool{
 		"github": true, "postman": true, "sourcegraph": true,
-		"gitlab": true, "github_issue": true, "gist": true, "domain": true,
+		"gitlab": true, "github_issue": true, "gist": true, "domain": true, "webjs": true,
 	}
 
 	bountyPlatforms = map[string]bountyPlatformSpec{
@@ -521,9 +521,13 @@ func buildProgramRules(spec bountyPlatformSpec, handle, programURL string, targe
 			quoted = `"` + t + `"`
 		}
 		for _, p := range providers {
-			if p == "domain" {
+			if p == "domain" || p == "webjs" {
 				if strings.Contains(t, ".") && !strings.Contains(t, "/") {
-					add("domain", t, "dns", t, "")
+					suffix := "dns"
+					if p == "webjs" {
+						suffix = "js"
+					}
+					add(p, t, suffix, t, "")
 				}
 				continue
 			}

@@ -7,6 +7,7 @@ import (
 const (
 	RuleTypeGitHubRepository       = "github_repository"
 	RuleTypeGitHubRepositoryLegacy = "repository"
+	RuleTypeWebJS                  = "webjs"
 )
 
 type Rule struct {
