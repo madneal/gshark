@@ -250,17 +250,38 @@
                     </el-button>
                   </div>
                   <div class="field-grid two">
+                    <el-form-item label="平台预设">
+                      <el-select
+                        :model-value="getAIPreset(provider.server)?.key || 'custom'"
+                        @change="applyAIPreset(provider, $event)"
+                      >
+                        <el-option
+                          v-for="preset in aiProviderPresets"
+                          :key="preset.key"
+                          :label="preset.label"
+                          :value="preset.key"
+                        />
+                        <el-option label="自定义" value="custom" />
+                      </el-select>
+                    </el-form-item>
                     <el-form-item label="名称">
                       <el-input v-model="provider.name" placeholder="例如 primary" />
                     </el-form-item>
                     <el-form-item label="模型名称">
-                      <el-input v-model="provider.model" placeholder="例如 gpt-4o-mini" />
-                    </el-form-item>
-                    <el-form-item label="Chat Completions 地址">
-                      <el-input
-                        v-model="provider.server"
-                        placeholder="https://api.openai.com/v1/chat/completions"
-                      />
+                      <el-select
+                        v-model="provider.model"
+                        filterable
+                        allow-create
+                        default-first-option
+                        placeholder="选择或输入模型名称"
+                      >
+                        <el-option
+                          v-for="model in getAIModels(provider.server)"
+                          :key="model"
+                          :label="model"
+                          :value="model"
+                        />
+                      </el-select>
                     </el-form-item>
                     <el-form-item label="API Token">
                       <el-input
@@ -268,6 +289,12 @@
                         type="password"
                         show-password
                         placeholder="sk-..."
+                      />
+                    </el-form-item>
+                    <el-form-item label="Chat Completions 地址" class="wide">
+                      <el-input
+                        v-model="provider.server"
+                        placeholder="https://api.openai.com/v1/chat/completions"
                       />
                     </el-form-item>
                   </div>
@@ -382,11 +409,45 @@
 import { getSystemConfig, setSystemConfig, testAIConfig } from "@/api/system";
 import { emailTest, botTest } from "@/api/email";
 
+const AI_PROVIDER_PRESETS = [
+  {
+    key: "gemini",
+    label: "Google Gemini",
+    server: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+  },
+  {
+    key: "deepseek",
+    label: "DeepSeek",
+    server: "https://api.deepseek.com/v1/chat/completions",
+    models: ["deepseek-chat", "deepseek-reasoner"],
+  },
+  {
+    key: "openai",
+    label: "OpenAI",
+    server: "https://api.openai.com/v1/chat/completions",
+    models: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o"],
+  },
+  {
+    key: "openrouter",
+    label: "OpenRouter",
+    server: "https://openrouter.ai/api/v1/chat/completions",
+    models: ["google/gemini-2.5-flash", "deepseek/deepseek-chat-v3-0324", "openai/gpt-4o-mini"],
+  },
+  {
+    key: "ollama",
+    label: "Ollama (本地)",
+    server: "http://localhost:11434/v1/chat/completions",
+    models: ["qwen2.5:14b", "llama3.1:8b", "deepseek-r1:14b"],
+  },
+];
+
 export default {
   name: "Config",
   data() {
     return {
       activeTab: "notify",
+      aiProviderPresets: AI_PROVIDER_PRESETS,
       config: {
         system: { aiProviders: [], aiAnalysisEnabled: false, notifyVerifiedOnly: false, gitlabBase: "" },
         jwt: {},
@@ -456,6 +517,22 @@ export default {
     },
     addAIProvider() {
       this.config.system.aiProviders.push({ name: "", server: "", token: "", model: "" });
+    },
+    getAIPreset(server) {
+      return AI_PROVIDER_PRESETS.find((item) => item.server === server);
+    },
+    getAIModels(server) {
+      const preset = this.getAIPreset(server);
+      return preset ? preset.models : AI_PROVIDER_PRESETS.flatMap((item) => item.models);
+    },
+    applyAIPreset(provider, key) {
+      const preset = AI_PROVIDER_PRESETS.find((item) => item.key === key);
+      if (!preset) return;
+      if (!provider.name || provider.name === "primary" || AI_PROVIDER_PRESETS.some((item) => item.key === provider.name)) {
+        provider.name = preset.key;
+      }
+      provider.server = preset.server;
+      provider.model = preset.models[0];
     },
     removeAIProvider(index) {
       if (this.config.system.aiProviders.length > 1) {
