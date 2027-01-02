@@ -22,7 +22,7 @@ require (
 	github.com/spf13/cobra v1.8.1
 	github.com/spf13/viper v1.7.0
 	github.com/stretchr/testify v1.11.1
-	github.com/unrolled/secure v1.0.7
+	github.com/unrolled/secure v1.18.0
 	github.com/xanzy/go-gitlab v0.48.0
 	go.uber.org/zap v1.13.0
 	gorm.io/datatypes v1.2.7
