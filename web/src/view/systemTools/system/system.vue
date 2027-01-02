@@ -197,72 +197,27 @@
 
         <!-- Tab 2: AI 设置 -->
         <el-tab-pane label="AI 设置" name="ai">
-          <div class="card-stack">
-            <section class="setting-card">
-              <div class="setting-card__head setting-card__head--solo">
-                <div class="setting-card__meta">
-                  <div class="setting-card__title-row">
-                    <h2>AI 入库过滤</h2>
-                    <el-tag
-                      size="small"
-                      :type="config.system.aiAnalysisEnabled ? 'success' : 'info'"
-                      effect="plain"
-                    >
-                      {{ config.system.aiAnalysisEnabled ? '已启用' : '未启用' }}
-                    </el-tag>
-                  </div>
-                  <p class="setting-card__desc">
-                    开启后，扫描命中结果入库前由 AI 判定真伪，过滤误报噪音；若 AI 异常则自动降级放行，避免漏报。
-                  </p>
+          <section class="setting-card">
+            <div class="setting-card__head">
+              <div class="setting-card__meta">
+                <div class="setting-card__title-row">
+                  <h2>AI 设置</h2>
                 </div>
-                <div class="setting-card__controls">
-                  <el-switch v-model="config.system.aiAnalysisEnabled" />
-                </div>
+                <p class="setting-card__desc">
+                  兼容 OpenAI Chat Completions 协议，支持分别控制入库前 AI 过滤与众测报告 AI 润色。
+                </p>
               </div>
-            </section>
-
-            <section class="setting-card">
-              <div class="setting-card__head setting-card__head--solo">
-                <div class="setting-card__meta">
-                  <div class="setting-card__title-row">
-                    <h2>AI 润色与报告生成</h2>
-                    <el-tag
-                      size="small"
-                      :type="config.system.aiReportEnabled ? 'success' : 'info'"
-                      effect="plain"
-                    >
-                      {{ config.system.aiReportEnabled ? '已启用' : '未启用' }}
-                    </el-tag>
-                  </div>
-                  <p class="setting-card__desc">
-                    开启后，提交众测报告时由 AI 自动润色标题、复现步骤与影响说明；关闭则直接使用标准模板草稿。
-                  </p>
-                </div>
-                <div class="setting-card__controls">
-                  <el-switch v-model="config.system.aiReportEnabled" />
-                </div>
+              <div class="setting-card__controls">
+                <el-switch v-model="config.system.aiAnalysisEnabled" active-text="AI 过滤" />
+                <el-switch v-model="config.system.aiReportEnabled" active-text="AI 润色" />
+                <el-button size="small" :loading="testingAI" @click="testAI">
+                  测试 AI 配置
+                </el-button>
               </div>
-            </section>
+            </div>
 
-            <section class="setting-card">
-              <div class="setting-card__head">
-                <div class="setting-card__meta">
-                  <div class="setting-card__title-row">
-                    <h2>AI Provider 配置</h2>
-                  </div>
-                  <p class="setting-card__desc">
-                    兼容 OpenAI Chat Completions 协议，供 AI 入库过滤与报告润色共用；支持按顺序配置多个主备 Provider。
-                  </p>
-                </div>
-                <div class="setting-card__controls">
-                  <el-button size="small" :loading="testingAI" @click="testAI">
-                    测试 AI 配置
-                  </el-button>
-                </div>
-              </div>
-
-              <div class="setting-card__body">
-                <div class="provider-list">
+            <div class="setting-card__body">
+              <div class="provider-list">
                 <div
                   v-for="(provider, index) in config.system.aiProviders"
                   :key="index"
@@ -338,9 +293,8 @@
               <el-button class="add-provider-btn" plain @click="addAIProvider">
                 + 添加备用 AI Provider
               </el-button>
-              </div>
-            </section>
-          </div>
+            </div>
+          </section>
         </el-tab-pane>
 
         <!-- Tab 3: 扫描源设置 -->
