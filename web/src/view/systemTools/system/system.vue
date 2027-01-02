@@ -414,31 +414,31 @@ const AI_PROVIDER_PRESETS = [
     key: "gemini",
     label: "Google Gemini",
     server: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-    models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+    models: ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
   },
   {
     key: "deepseek",
     label: "DeepSeek",
     server: "https://api.deepseek.com/v1/chat/completions",
-    models: ["deepseek-chat", "deepseek-reasoner"],
+    models: ["deepseek-flash", "deepseek-v4-pro"],
   },
   {
     key: "openai",
     label: "OpenAI",
     server: "https://api.openai.com/v1/chat/completions",
-    models: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o"],
+    models: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
   },
   {
     key: "openrouter",
     label: "OpenRouter",
     server: "https://openrouter.ai/api/v1/chat/completions",
-    models: ["google/gemini-2.5-flash", "deepseek/deepseek-chat-v3-0324", "openai/gpt-4o-mini"],
+    models: ["google/gemini-3.8-flash", "deepseek/deepseek-v4.1-flash", "openai/gpt-6-luna", "google/gemini-4-neon"],
   },
   {
     key: "ollama",
     label: "Ollama (本地)",
     server: "http://localhost:11434/v1/chat/completions",
-    models: ["qwen2.5:14b", "llama3.1:8b", "deepseek-r1:14b"],
+    models: ["qwen3.8:27b", "qwen3.5:9b", "qwen4:35b-a3b", "gemma4:12b"],
   },
 ];
 
