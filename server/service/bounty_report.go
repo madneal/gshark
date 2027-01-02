@@ -215,6 +215,10 @@ func DraftBountyReport(ctx context.Context, req request.DraftReportReq) (*Bounty
 	}
 	evidence := truncateRunes(strings.TrimSpace(req.Evidence), maxReportEvidenceRunes)
 	draft := buildFallbackBountyDraft(result, evidence)
+	if !global.GVA_CONFIG.System.AiReportEnabled {
+		draft.AINote = "未启用 AI 润色报告，已生成标准模板草稿"
+		return draft, nil
+	}
 	providers := configuredAIProviders(global.GVA_CONFIG.System)
 	if len(providers) == 0 {
 		draft.AINote = "未配置 AI Provider，已生成标准模板草稿"

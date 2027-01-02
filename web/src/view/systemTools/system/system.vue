@@ -4,7 +4,7 @@
       <div class="settings-header__title">
         <h1>系统配置</h1>
         <p class="settings-header__desc">
-          管理告警通知、入库前 AI 过滤与外部扫描源；数据库、JWT 与日志等底层项请直接维护 config.yaml。
+          管理告警通知、AI 功能开关与外部扫描源；数据库、JWT 与日志等底层项请直接维护 config.yaml。
         </p>
       </div>
       <div class="settings-header__actions">
@@ -45,9 +45,12 @@
         :class="{ active: activeTab === 'ai' }"
         @click="activeTab = 'ai'"
       >
-        <span class="status-dot" :class="{ on: config.system.aiAnalysisEnabled }" />
-        <span>AI 入库过滤</span>
-        <span class="status-state">{{ config.system.aiAnalysisEnabled ? '已启用' : '未启用' }}</span>
+        <span
+          class="status-dot"
+          :class="{ on: Boolean(config.system.aiAnalysisEnabled || config.system.aiReportEnabled) }"
+        />
+        <span>AI 功能</span>
+        <span class="status-state">{{ aiSummary }}</span>
       </button>
       <button
         type="button"
@@ -192,43 +195,74 @@
           </div>
         </el-tab-pane>
 
-        <!-- Tab 2: 入库前 AI 分析 -->
-        <el-tab-pane label="入库前 AI 分析" name="ai">
-          <section class="setting-card">
-            <div class="setting-card__head">
-              <div class="setting-card__meta">
-                <div class="setting-card__title-row">
-                  <h2>AI 凭据研判</h2>
-                  <el-tag
-                    size="small"
-                    :type="config.system.aiAnalysisEnabled ? 'success' : 'info'"
-                    effect="plain"
-                  >
-                    {{ config.system.aiAnalysisEnabled ? '已启用' : '未启用' }}
-                  </el-tag>
+        <!-- Tab 2: AI 设置 -->
+        <el-tab-pane label="AI 设置" name="ai">
+          <div class="card-stack">
+            <section class="setting-card">
+              <div class="setting-card__head setting-card__head--solo">
+                <div class="setting-card__meta">
+                  <div class="setting-card__title-row">
+                    <h2>AI 入库过滤</h2>
+                    <el-tag
+                      size="small"
+                      :type="config.system.aiAnalysisEnabled ? 'success' : 'info'"
+                      effect="plain"
+                    >
+                      {{ config.system.aiAnalysisEnabled ? '已启用' : '未启用' }}
+                    </el-tag>
+                  </div>
+                  <p class="setting-card__desc">
+                    开启后，扫描命中结果入库前由 AI 判定真伪，过滤误报噪音；若 AI 异常则自动降级放行，避免漏报。
+                  </p>
                 </div>
-                <p class="setting-card__desc">
-                  启用后，命中结果先发送至兼容 OpenAI Chat Completions 的模型判定，仅真实凭据入库；支持按顺序配置多个主备 Provider。
-                </p>
+                <div class="setting-card__controls">
+                  <el-switch v-model="config.system.aiAnalysisEnabled" />
+                </div>
               </div>
-              <div class="setting-card__controls">
-                <el-button size="small" :loading="testingAI" @click="testAI">
-                  测试 AI 配置
-                </el-button>
-                <el-switch v-model="config.system.aiAnalysisEnabled" />
+            </section>
+
+            <section class="setting-card">
+              <div class="setting-card__head setting-card__head--solo">
+                <div class="setting-card__meta">
+                  <div class="setting-card__title-row">
+                    <h2>AI 润色与报告生成</h2>
+                    <el-tag
+                      size="small"
+                      :type="config.system.aiReportEnabled ? 'success' : 'info'"
+                      effect="plain"
+                    >
+                      {{ config.system.aiReportEnabled ? '已启用' : '未启用' }}
+                    </el-tag>
+                  </div>
+                  <p class="setting-card__desc">
+                    开启后，提交众测报告时由 AI 自动润色标题、复现步骤与影响说明；关闭则直接使用标准模板草稿。
+                  </p>
+                </div>
+                <div class="setting-card__controls">
+                  <el-switch v-model="config.system.aiReportEnabled" />
+                </div>
               </div>
-            </div>
+            </section>
 
-            <div class="setting-card__body">
-              <el-alert
-                title="安全降级策略：若所有 AI 接口均异常或返回无效结论，该条结果将被安全拒绝入库，不会误放行噪音。"
-                type="info"
-                :closable="false"
-                show-icon
-                class="ai-alert"
-              />
+            <section class="setting-card">
+              <div class="setting-card__head">
+                <div class="setting-card__meta">
+                  <div class="setting-card__title-row">
+                    <h2>AI Provider 配置</h2>
+                  </div>
+                  <p class="setting-card__desc">
+                    兼容 OpenAI Chat Completions 协议，供 AI 入库过滤与报告润色共用；支持按顺序配置多个主备 Provider。
+                  </p>
+                </div>
+                <div class="setting-card__controls">
+                  <el-button size="small" :loading="testingAI" @click="testAI">
+                    测试 AI 配置
+                  </el-button>
+                </div>
+              </div>
 
-              <div class="provider-list">
+              <div class="setting-card__body">
+                <div class="provider-list">
                 <div
                   v-for="(provider, index) in config.system.aiProviders"
                   :key="index"
@@ -304,8 +338,9 @@
               <el-button class="add-provider-btn" plain @click="addAIProvider">
                 + 添加备用 AI Provider
               </el-button>
-            </div>
-          </section>
+              </div>
+            </section>
+          </div>
         </el-tab-pane>
 
         <!-- Tab 3: 扫描源设置 -->
@@ -449,7 +484,7 @@ export default {
       activeTab: "notify",
       aiProviderPresets: AI_PROVIDER_PRESETS,
       config: {
-        system: { aiProviders: [], aiAnalysisEnabled: false, notifyVerifiedOnly: false, gitlabBase: "" },
+        system: { aiProviders: [], aiAnalysisEnabled: false, aiReportEnabled: false, notifyVerifiedOnly: false, gitlabBase: "" },
         jwt: {},
         casbin: {},
         mysql: {},
@@ -471,6 +506,12 @@ export default {
     hasUnsavedChanges() {
       if (!this.savedSnapshot) return false;
       return JSON.stringify(this.config) !== this.savedSnapshot;
+    },
+    aiSummary() {
+      const enabled = [];
+      if (this.config.system?.aiAnalysisEnabled) enabled.push("过滤");
+      if (this.config.system?.aiReportEnabled) enabled.push("润色");
+      return enabled.length ? enabled.join(" / ") : "未启用";
     },
     sourceSummary() {
       const enabled = [];
@@ -793,10 +834,6 @@ export default {
 
 .wide {
   grid-column: 1 / -1;
-}
-
-.ai-alert {
-  margin-bottom: 16px;
 }
 
 .provider-list {
